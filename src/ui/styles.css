@@ -1332,17 +1332,12 @@ a:focus-visible,
   color: rgba(126, 182, 168, 0.55);
   font-weight: 400;
 }
-.language-saving {
-  margin-inline-start: 8px;
-  font-size: 10px;
-  opacity: 0.8;
-}
 .language-settings .segmented button:focus-visible {
   outline: 2px solid var(--theme-color);
   outline-offset: 1px;
 }
-.language-settings .settings-help {
-  margin: 6px 0 0;
+.sync-section-title + .settings-help[role="alert"] {
+  margin: 0 0 6px;
 }
 .parameter-copy {
   min-width: 0;

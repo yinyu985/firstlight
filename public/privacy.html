@@ -45,9 +45,9 @@
         </p>
         <h2>语言偏好同步</h2>
         <p>
-          Firstlight 在同一个 Secret Gist 的独立文件 <code>firstlight.language.json</code> 中以明文同步语言选择（自动 / 中文 /
-          English）及其更新时间。自动模式根据各设备的浏览器语言显示简体中文或英文。只有在已连接时主动更改应用语言，Online 才会写入这个语言文件。Online 不会向
-          GitHub 写入书签、Notes、其他设置或完整快照。在帮助和隐私政策页面切换语言不会更改应用设置，也不会访问 GitHub。
+          Firstlight 在同一个 Secret Gist 的独立文件 <code>firstlight.language.json</code> 中以明文同步语言选择（跟随系统 / 中文 /
+          English）及其更新时间。「跟随系统」根据各设备浏览器报告的首选语言显示简体中文或英文。只有在已连接时主动更改应用语言，Online
+          才会写入这个语言文件。Online 不会向 GitHub 写入书签、Notes、其他设置或完整快照。在帮助和隐私政策页面切换语言不会更改应用设置，也不会访问 GitHub。
         </p>
         <h2>其他服务</h2>
         <p>
@@ -114,10 +114,11 @@
         </p>
         <h2>Language preference sync</h2>
         <p>
-          Firstlight syncs your language choice (Auto, 中文 or English) and its update time in plain text in a separate file,
-          <code>firstlight.language.json</code>, in the same Secret Gist. Auto uses each device’s browser language to select Simplified Chinese or English.
-          Online writes only to that language file, and only when you explicitly change the app language while connected. It never writes bookmarks, Notes,
-          other settings or the full snapshot to GitHub. Switching languages on the Help or Privacy Policy page does not change app settings or contact GitHub.
+          Firstlight syncs your language choice (System, 中文 or English) and its update time in plain text in a separate file,
+          <code>firstlight.language.json</code>, in the same Secret Gist. System uses the preferred language reported by each browser to select Simplified
+          Chinese or English. Online writes only to that language file, and only when you explicitly change the app language while connected. It never writes
+          bookmarks, Notes, other settings or the full snapshot to GitHub. Switching languages on the Help or Privacy Policy page does not change app settings
+          or contact GitHub.
         </p>
         <h2>Other services</h2>
         <p>

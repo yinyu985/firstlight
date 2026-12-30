@@ -23,7 +23,7 @@
         <h2>选择语言</h2>
         <p>
           在 Firstlight
-          设置中选择「自动」（Auto）、「中文」或「English」。自动模式跟随各设备的浏览器语言：中文环境显示简体中文，其他环境显示英文。同步的是你的选择，因此选择「自动」后，不同设备可能显示不同的语言。
+          设置中选择「跟随系统」「中文」或「English」。「跟随系统」使用浏览器报告的首选语言：中文环境显示简体中文，其他环境（包括日语）显示英文。同步的是「跟随系统」这个选择，不同设备可以显示不同的语言。
         </p>
         <p>
           语言偏好通过同一个 Secret Gist 中的独立文件 <code>firstlight.language.json</code> 同步。只有在已连接时主动更改语言，Online 才会写入这个文件。Online
@@ -104,8 +104,8 @@
         </p>
         <h2>Choose a language</h2>
         <p>
-          In Firstlight settings, choose Auto, 中文 or English. Auto follows the browser language on each device: Simplified Chinese for Chinese locales and
-          English for all others. Firstlight syncs your choice, so devices set to Auto may show different languages.
+          In Firstlight settings, choose System, 中文 or English. System uses the preferred language reported by each browser: Simplified Chinese for Chinese
+          locales and English for all others. Firstlight syncs the System choice, not the language it resolves to on each device.
         </p>
         <p>
           The language preference syncs through a separate file, <code>firstlight.language.json</code>, in the same Secret Gist. Online writes only to that

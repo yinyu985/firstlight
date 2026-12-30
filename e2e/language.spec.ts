@@ -24,11 +24,12 @@ for (const [locale, expected] of [
 ]) {
   test.describe(locale, () => {
     test.use({ locale });
-    test("Auto only resolves to Chinese or English", async ({ page }) => {
+    test("System only resolves to Chinese or English", async ({ page }) => {
       await page.goto("/");
       await expect(page.locator("html")).toHaveAttribute("lang", expected);
       await expect(page.locator(".search-box input")).toHaveAttribute("placeholder", expected === "en" ? "SEARCH BOOKMARKS" : "搜索书签");
       await page.locator(".settings-trigger").click();
+      await expect(page.getByRole("button", { name: expected === "en" ? "System" : "跟随系统", exact: true })).toHaveAttribute("aria-pressed", "true");
       await page.getByRole("button", { name: expected === "en" ? "中文" : "English", exact: true }).click();
       await expect(page.locator("html")).toHaveAttribute("lang", expected === "en" ? "zh-CN" : "en");
       await page.reload();
@@ -75,6 +76,7 @@ test("language changes are immediate, only PATCH the language file, and survive 
   await expect(page.getByText("控制丝绸褶皱向前流动的快慢")).toBeVisible();
   await expect(page.locator(".settings-footer a")).toHaveAttribute("href", "./help.html?lang=zh");
   await expect.poll(() => language?.preference).toBe("zh");
+  await expect(page.locator(".sync-heading-status")).toHaveClass(/phase-synced/);
   await expect(page.locator(".language-settings [role=status]")).toHaveCount(0);
   expect(writes).toEqual([[LANGUAGE_FILE]]);
   const before = reads;
@@ -87,12 +89,12 @@ test("language changes are immediate, only PATCH the language file, and survive 
   await page.getByRole("button", { name: "打开设置" }).click();
   fail = true;
   await page.getByRole("button", { name: "English", exact: true }).click();
-  await expect(page.getByText(/Language sync failed/)).toBeVisible();
+  await expect(page.locator(".sync-section-title + [role=alert]")).toContainText("Language sync failed");
   fail = false;
   await page.getByRole("button", { name: "English", exact: true }).click();
   await expect.poll(() => language?.preference).toBe("en");
-  await expect(page.locator(".language-settings [role=status]")).toHaveCount(0);
-  await page.getByRole("button", { name: "AUTO", exact: true }).click();
+  await expect(page.locator(".sync-heading-status")).toHaveClass(/phase-synced/);
+  await page.getByRole("button", { name: "System", exact: true }).click();
   await expect.poll(() => language?.preference).toBe("auto");
   expect(writes.every((keys) => keys.length === 1 && keys[0] === LANGUAGE_FILE)).toBe(true);
 });

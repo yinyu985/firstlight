@@ -80,6 +80,7 @@ export function useInterfaceLanguage(remote: LanguageSetting | undefined, gistId
   }, [gistId]);
 
   const choose = (value: LanguagePreference) => {
+    if (value === preference && (status === "saving" || (status === undefined && (!gistId || remote?.preference === value)))) return;
     const setting = { preference: value, updatedAt: Math.max(Date.now(), (latest?.updatedAt ?? 0) + 1) };
     const selected = { ...setting, gistId };
     setLocal(selected);

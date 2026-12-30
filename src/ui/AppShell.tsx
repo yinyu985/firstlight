@@ -621,6 +621,9 @@ function ShellContent(props: Props & { languageControls: ReturnType<typeof useIn
   const activeBackground = state.settings.background.type === "dynamic" ? normalizeDynamicBackground(state.settings.background) : state.settings.background;
   const remoteOperationActive =
     state.tokenConfigured && (state.sync.phase === "uploading" || state.sync.phase === "discovering" || state.sync.phase === "restoring");
+  // Keep foreground operations, conflicts and errors visible while language saves.
+  const syncingLanguage = languageStatus === "saving" && (state.sync.phase === "synced" || state.sync.phase === "local-only");
+  const syncHeading = syncingLanguage ? t("Syncing…", "同步中…") : message(state.sync.message);
   const notificationMessage = visibleToast?.message ?? (showSyncNotice ? state.sync.message : undefined);
   const hasNotification = Boolean(notificationMessage);
   const diffKey = state.diff?.id;
@@ -1083,14 +1086,7 @@ function ShellContent(props: Props & { languageControls: ReturnType<typeof useIn
             <div className="drawer-content" inert={props.localEditsBlocked}>
               <section className="settings-section language-settings">
                 <div className="setting-line">
-                  <label>
-                    {t("Language", "语言")}
-                    {languageStatus === "saving" && (
-                      <small className="language-saving" role="status">
-                        {t("Syncing…", "同步中…")}
-                      </small>
-                    )}
-                  </label>
+                  <label>{t("Language", "语言")}</label>
                   <div className="segmented" role="group" aria-label={t("Language", "语言")}>
                     {(["auto", "zh", "en"] as const).map((value) => (
                       <button
@@ -1101,18 +1097,11 @@ function ShellContent(props: Props & { languageControls: ReturnType<typeof useIn
                         className={preference === value ? "selected" : ""}
                         onClick={() => choose(value)}
                       >
-                        {value === "auto" ? t("AUTO", "自动") : value === "zh" ? "中文" : "English"}
+                        {value === "auto" ? t("System", "跟随系统") : value === "zh" ? "中文" : "English"}
                       </button>
                     ))}
                   </div>
                 </div>
-                {(languageStatus === "storage" || languageStatus === "failed") && (
-                  <p className="settings-help" role="status">
-                    {languageStatus === "storage"
-                      ? t("Could not save language on this device.", "无法在本机保存语言设置。")
-                      : t("Language sync failed. Select it again to retry.", "语言同步失败，请再点一次重试。")}
-                  </p>
-                )}
               </section>
               <section className="settings-section">
                 <div className="section-title">
@@ -1525,10 +1514,17 @@ function ShellContent(props: Props & { languageControls: ReturnType<typeof useIn
               <section className="settings-section">
                 <div className="section-title sync-section-title">
                   <span>{t("SYNC", "同步")}</span>
-                  <i className={`sync-heading-status phase-${state.sync.phase}`} role="status" title={message(state.sync.message)}>
-                    {message(state.sync.message)}
+                  <i className={`sync-heading-status phase-${syncingLanguage ? "uploading" : state.sync.phase}`} role="status" title={syncHeading}>
+                    {syncHeading}
                   </i>
                 </div>
+                {(languageStatus === "storage" || languageStatus === "failed") && (
+                  <p className="settings-help" role="alert">
+                    {languageStatus === "storage"
+                      ? t("Could not save language on this device.", "无法在本机保存语言设置。")
+                      : t("Language sync failed. Select it again to retry.", "语言同步失败，请再点一次重试。")}
+                  </p>
+                )}
                 <div className="token-settings">
                   <div className="token-row">
                     <input
