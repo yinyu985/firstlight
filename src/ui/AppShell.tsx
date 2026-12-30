@@ -47,6 +47,7 @@ import { countBookmarkUrls as countUrls, createBookmarkIndex, getBookmarkTitle, 
 import { Picker } from "./Picker";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { useModalIsolation } from "./useModalIsolation";
+import { useSettingsViewport } from "./useSettingsViewport";
 import { VirtualItems } from "./VirtualItems";
 import { deriveFolderTheme } from "./theme";
 import { localThemeVariables, useLocalPanelTheme } from "./panelTheme";
@@ -606,6 +607,7 @@ function ShellContent(props: Props & { languageControls: ReturnType<typeof useIn
   const notesAppRef = useRef<NotesAppHandle>(null);
   const settingsTriggerRef = useRef<HTMLButtonElement>(null);
   const settingsDrawerRef = useRef<HTMLElement>(null);
+  useSettingsViewport(settingsDrawerRef, settingsOpen);
   const [contentBounds, setContentBounds] = useState<{ left: number; width: number }>();
   const bookmarkIndex = useMemo(() => createBookmarkIndex(state.bookmarks, language), [state.bookmarks, language]);
   const deferredQuery = useDeferredValue(query);
@@ -634,7 +636,7 @@ function ShellContent(props: Props & { languageControls: ReturnType<typeof useIn
     setSettingsOpen(false);
     window.requestAnimationFrame(() => {
       // Do not steal focus if the user has already moved to another control.
-      if (document.activeElement === document.body) settingsTriggerRef.current?.focus();
+      if (document.activeElement === document.body) settingsTriggerRef.current?.focus({ preventScroll: true });
     });
   }, []);
   const searchResultsTheme = useLocalPanelTheme(
@@ -652,7 +654,7 @@ function ShellContent(props: Props & { languageControls: ReturnType<typeof useIn
     if (!settingsOpen) return;
     const frame = window.requestAnimationFrame(() => {
       const drawer = settingsDrawerRef.current;
-      if (drawer && !drawer.contains(document.activeElement)) drawer.focus();
+      if (drawer && !drawer.contains(document.activeElement)) drawer.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(frame);
   }, [settingsOpen]);
@@ -1079,8 +1081,8 @@ function ShellContent(props: Props & { languageControls: ReturnType<typeof useIn
                 <img src="./firstlight-mark.png" alt="" />
                 FIRSTLIGHT
               </span>
-              <button className="drawer-close icon-button" aria-label={t("Close settings", "关闭设置")} onClick={closeSettings}>
-                <X size={18} />
+              <button type="button" className="drawer-close icon-button" aria-label={t("Close settings", "关闭设置")} onClick={closeSettings}>
+                <X size={20} aria-hidden="true" />
               </button>
             </header>
             <div className="drawer-content" inert={props.localEditsBlocked}>
@@ -1535,6 +1537,7 @@ function ShellContent(props: Props & { languageControls: ReturnType<typeof useIn
                       placeholder={state.token ? t("TOKEN SAVED / CLEAR TO DISCONNECT", "令牌已保存，清空可断开连接") : t("GITHUB TOKEN", "GitHub 令牌")}
                       autoComplete="off"
                       autoCapitalize="none"
+                      autoCorrect="off"
                       spellCheck={false}
                     />
                     <button disabled={busy || (!token.trim() && !state.token)} onClick={() => props.onSaveToken?.(token, rememberToken)}>
