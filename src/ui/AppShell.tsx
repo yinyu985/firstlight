@@ -1588,7 +1588,11 @@ function ShellContent(props: Props & { languageControls: ReturnType<typeof useIn
                 )}
                 {readonly && props.onRefresh && (
                   <div className="compact-actions sync-actions sync-actions-readonly">
-                    <button disabled={busy || !state.tokenConfigured} onClick={props.onRefresh}>
+                    <button
+                      disabled={busy || !state.tokenConfigured}
+                      onClick={props.onRefresh}
+                      title={t("Reload bookmarks, notes and display settings from Gist", "从 Gist 重新加载书签、笔记和显示设置")}
+                    >
                       {busy ? t("REFRESHING…", "正在刷新…") : t("REFRESH NOW", "立即刷新")}
                     </button>
                   </div>

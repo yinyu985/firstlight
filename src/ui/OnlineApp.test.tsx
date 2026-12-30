@@ -11,7 +11,7 @@ vi.mock("./DynamicBackground", () => ({ DynamicBackground: () => null }));
 vi.mock("../shared/notesEnvelope", () => ({
   decodeGistSnapshot: async (title: string) => ({ snapshot: snapshotFrom([{ title, url: "https://cached.test" }], DEFAULT_SETTINGS) })
 }));
-const gistCalls = { discover: 0, read: 0, failRead: false, empty: false };
+const gistCalls = { discover: 0, read: 0, failRead: false, empty: false, settings: DEFAULT_SETTINGS, wait: undefined as Promise<void> | undefined };
 vi.mock("../shared/gist", async () => {
   const actual = await vi.importActual<typeof import("../shared/gist")>("../shared/gist");
   return {
@@ -26,10 +26,11 @@ vi.mock("../shared/gist", async () => {
       }
       async read(_id: string, verified: (text: string) => void) {
         gistCalls.read += 1;
+        if (gistCalls.wait) await gistCalls.wait;
         if (gistCalls.failRead) throw new Error("Network unavailable");
         verified("Old account");
         return {
-          snapshot: snapshotFrom([{ title: "Old account", url: "https://old.test" }], DEFAULT_SETTINGS),
+          snapshot: snapshotFrom([{ title: "Old account", url: "https://old.test" }], gistCalls.settings),
           gistId: "a",
           htmlUrl: "https://gist.github.com/a",
           updatedAt: "2026-08-03T02:00:00Z"
@@ -53,6 +54,8 @@ afterEach(async () => {
   gistCalls.read = 0;
   gistCalls.failRead = false;
   gistCalls.empty = false;
+  gistCalls.settings = DEFAULT_SETTINGS;
+  gistCalls.wait = undefined;
 });
 
 describe("Online connection state", () => {
@@ -125,6 +128,77 @@ describe("Online local persistence", () => {
     await click(button);
     expect(localStorage.getItem("firstlight.online.token")).toBeNull();
     expect(sessionStorage.getItem("firstlight.online.token")).toBeNull();
+  });
+});
+
+describe("Online display settings refresh", () => {
+  const key = "firstlight.online.settings";
+  const mobile = { ...DEFAULT_SETTINGS, foreground: { ...DEFAULT_SETTINGS.foreground, fontSize: 19 }, clockPosition: "right" as const };
+  const refresh = () => click(document.querySelector<HTMLButtonElement>(".sync-actions-readonly button")!);
+
+  it("uses the verified PC config on explicit refresh even when the timestamp and cached config already match", async () => {
+    localStorage.setItem("firstlight.online.token", "valid-test-token");
+    localStorage.setItem(key, JSON.stringify(mobile));
+    cacheSnapshot("Same revision", Date.now(), "2026-08-03T02:00:00Z");
+    mounted = await mountUi(<OnlineApp />);
+    await click(control("Open settings"));
+    expect(control<HTMLInputElement>("Text size").value).toBe("19");
+    await refresh();
+    expect(control<HTMLInputElement>("Text size").value).toBe("12");
+    expect(document.querySelector(".clock-left")).not.toBeNull();
+    expect(localStorage.getItem(key)).toBeNull();
+    await mounted.unmount();
+    mounted = await mountUi(<OnlineApp />);
+    expect(document.querySelector(".clock-left")).not.toBeNull();
+    expect(gistCalls.read).toBe(1);
+  });
+
+  it("keeps the local override on failure but cancels an older delayed save when retry succeeds", async () => {
+    vi.useFakeTimers();
+    localStorage.setItem("firstlight.online.token", "valid-test-token");
+    localStorage.setItem(key, JSON.stringify(mobile));
+    cacheSnapshot();
+    mounted = await mountUi(<OnlineApp />);
+    await click(control("Open settings"));
+    gistCalls.failRead = true;
+    await refresh();
+    expect(control<HTMLInputElement>("Text size").value).toBe("19");
+    expect(JSON.parse(localStorage.getItem(key)!).foreground.fontSize).toBe(19);
+    gistCalls.failRead = false;
+    await input(control<HTMLInputElement>("Text size"), "22");
+    await refresh();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(150);
+    });
+    expect(control<HTMLInputElement>("Text size").value).toBe("12");
+    expect(localStorage.getItem(key)).toBeNull();
+  });
+
+  it("does not discard an edit made while the PC snapshot is downloading", async () => {
+    let release!: () => void;
+    gistCalls.wait = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    localStorage.setItem("firstlight.online.token", "valid-test-token");
+    cacheSnapshot();
+    mounted = await mountUi(<OnlineApp />);
+    await click(control("Open settings"));
+    await refresh();
+    await input(control<HTMLInputElement>("Text size"), "21");
+    await act(async () => release());
+    expect(control<HTMLInputElement>("Text size").value).toBe("21");
+  });
+
+  it("applies changed desktop settings during a background check without resetting unrelated phone choices", async () => {
+    localStorage.setItem("firstlight.online.token", "valid-test-token");
+    localStorage.setItem(key, JSON.stringify(mobile));
+    cacheSnapshot("Older revision", Date.now() - ONLINE_CACHE_TTL_MS);
+    gistCalls.settings = { ...DEFAULT_SETTINGS, clockPosition: "center", features: { ...DEFAULT_SETTINGS.features, searchPosition: "hidden" } };
+    mounted = await mountUi(<OnlineApp />);
+    expect(document.querySelector(".clock-center")).not.toBeNull();
+    expect(document.querySelector(".search-shell")).toBeNull();
+    await click(control("Open settings"));
+    expect(control<HTMLInputElement>("Text size").value).toBe("19");
   });
 });
 

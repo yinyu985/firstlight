@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { DEFAULT_SETTINGS } from "../src/shared/model";
+import { connectOnline, mockGitHub, sampleSnapshot } from "./fixtures";
 
 test.use({ isMobile: true, hasTouch: true, viewport: { width: 393, height: 852 }, deviceScaleFactor: 3 });
 
@@ -57,6 +58,31 @@ test("mobile: rectangular color wells and an edge-to-edge background independent
       )
       .toBe(true);
   }
+});
+
+test("Refresh Now replaces phone overrides with the latest PC layout, including after reload", async ({ page }) => {
+  await connectOnline(page);
+  await page.getByRole("button", { name: "Open settings" }).tap();
+  await page.getByLabel("Text size", { exact: true }).fill("19");
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("firstlight.online.settings"))).toContain('"fontSize":19');
+  const pc = sampleSnapshot();
+  pc.config.clockPosition = "center";
+  pc.config.features.searchPosition = "hidden";
+  pc.config.foreground.fontSize = 16;
+  pc.config.background = { type: "solid", color: "#25735f" };
+  pc.config.layout.columns = 3;
+  await mockGitHub(page, pc);
+  await page.getByRole("button", { name: "REFRESH NOW" }).tap();
+  await expect(page.getByLabel("Text size", { exact: true })).toHaveValue("16");
+  await expect(page.getByLabel("Background color")).toHaveValue("#25735f");
+  await expect(page.getByRole("button", { name: "Home grid columns" })).toHaveText(/3 COLS/);
+  await page.getByRole("button", { name: "Close settings" }).tap();
+  await expect(page.locator(".clock-center")).toBeVisible();
+  await expect(page.locator(".search-shell")).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator(".clock-center")).toBeVisible();
+  await expect(page.locator(".search-shell")).toHaveCount(0);
+  await expect(page.locator(".app")).toHaveCSS("background-color", "rgb(37, 115, 95)");
 });
 
 for (const theme of ["dark", "light"] as const) {

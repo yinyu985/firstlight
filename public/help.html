@@ -47,7 +47,8 @@
         <h2>Online 主页如何更新</h2>
         <p>
           Online 正常启动时只读，不写入 GitHub。首次连接后，Online 优先显示本地快照。10 分钟内重复打开不会自动请求 GitHub。超过 10
-          分钟后，下次打开或切回页面时会在后台检查。检查失败时仍可使用上次的书签。要立即查看扩展刚上传的内容，请点「设置 → 同步 → 立即刷新」。
+          分钟后，下次打开或切回页面时会在后台检查。检查失败时仍可使用上次的书签。后台检查只更新扩展改过的显示设置。点「设置 → 同步 →
+          立即刷新」会重新读取书签、笔记和完整显示配置，成功后替换此前在本机调整的显示设置，失败则保留。
         </p>
         <p>仅在自己的设备上选择记住 Token，让新标签页共用连接和缓存。未勾选时只在当前标签页会话内保存。清空 Token 并点击「清除」会同时清除缓存。</p>
         <h2>扩展中的同步、冲突与恢复</h2>
@@ -136,7 +137,8 @@
         <p>
           Normal startup is read-only. After you connect, Online shows the cached snapshot first. Reopening it within 10 minutes does not automatically contact
           GitHub. After that, Online checks in the background the next time you open or return to the page. If the check fails, you can still use your cached
-          bookmarks. To see a recent upload immediately, choose Settings → SYNC → REFRESH NOW.
+          bookmarks. Background checks apply only display settings changed in the extension. Settings → SYNC → REFRESH NOW reloads bookmarks, notes and all
+          display settings. A successful refresh replaces earlier local display preferences; a failed refresh keeps them.
         </p>
         <p>
           Only remember the token on your own device. This lets tabs share the connection and cache. Otherwise, both last only for the current tab session.

@@ -20,6 +20,7 @@ import { readOnlineToken, saveOnlineToken, TOKEN_KEY } from "./tokenStorage";
 import { clearSilkPoster } from "./silkPoster";
 import { startupLanguage } from "./i18n";
 import { localizeMessage } from "./messageTranslations";
+import { applySettingsChanges } from "./onlineSettings";
 
 const SETTINGS_KEY = "firstlight.online.settings";
 const EMPTY_MESSAGE = "No Firstlight Gist found";
@@ -32,9 +33,10 @@ function readStorage(key: string): string | undefined {
   }
 }
 
-function writeStorage(key: string, value: string): boolean {
+function writeStorage(key: string, value: string | undefined): boolean {
   try {
-    localStorage.setItem(key, value);
+    if (value === undefined) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
     return true;
   } catch {
     return false;
@@ -90,8 +92,10 @@ export function OnlineApp() {
     if (background && (background.type !== "dynamic" || background.effect !== "silk")) clearSilkPoster();
   }, [background]);
 
-  const connect = useCallback(async (input: string, remember: boolean, automatic = false) => {
+  const connect = useCallback(async (input: string, remember: boolean, reason: "automatic" | "refresh" | "connect") => {
+    const automatic = reason === "automatic";
     if (automatic && connectionAbort.current) return;
+    const settingsAtStart = pendingSettings.current ?? localSettings();
     connectionAbort.current?.abort();
     const controller = new AbortController();
     const { signal } = controller;
@@ -119,7 +123,7 @@ export function OnlineApp() {
         lastCheck.current = entry.fetchedAt;
         show(onlineState(token, saved.remember, entry.file ? "Cached snapshot / read only" : EMPTY_MESSAGE, entry.file, entry.snapshot));
       };
-      if (cache) {
+      if (cache && reason !== "refresh") {
         displayCached(cache);
         if (automatic && isOnlineCacheFresh(cache.fetchedAt)) return;
       }
@@ -140,7 +144,7 @@ export function OnlineApp() {
           return;
         }
         setBusy(true);
-        if (cache) {
+        if (cache || reason === "refresh") {
           deferOnlineRefresh(saved.remember);
         } else {
           // Keep an already open settings drawer mounted during a manual connection.
@@ -161,6 +165,7 @@ export function OnlineApp() {
           let file: CachedFile | null = null;
           let snapshot: Snapshot | undefined;
           let warning: string | undefined;
+          let downloaded = false;
           if (newest) {
             if (automatic && cache?.file?.gistId === newest.gistId && cache.file.remoteUpdatedAt === newest.updatedAt) {
               // The list already tells us whether we need to download the file.
@@ -174,13 +179,32 @@ export function OnlineApp() {
               if (!current()) return;
               file = { gistId: remote.gistId, gistUrl: remote.htmlUrl, remoteUpdatedAt: remote.updatedAt, content, language: remote.language };
               snapshot = remote.snapshot;
+              downloaded = true;
               if (remote.settingsRepair) warning = settingsRepairMessage(remote.settingsRepair, remote.settingsRepairFields);
             }
           }
           if (saved.remember !== remember) clearOnlineCache();
           const stored = (sameAccount && saved.remember === remember) || saveOnlineToken(token, remember);
           lastCheck.current = Date.now();
-          show(onlineState(token, remember, file ? "Remote snapshot / read only" : EMPTY_MESSAGE, file, snapshot));
+          const next = onlineState(token, remember, file ? "Remote snapshot / read only" : EMPTY_MESSAGE, file, snapshot);
+          const previousConfig = cache?.snapshot?.config;
+          const local = pendingSettings.current ?? localSettings();
+          // Only a successful, verified file read can supersede a local override.
+          // A cache hit, token save or failed request must not clear phone edits.
+          if (downloaded && snapshot && local && !warning && (reason === "refresh" || (automatic && previousConfig))) {
+            const desktop = snapshot.config;
+            const base = settingsAtStart ?? previousConfig ?? DEFAULT_SETTINGS;
+            const updated = reason === "refresh" || !previousConfig ? desktop : applySettingsChanges(previousConfig, desktop, base);
+            // Edits made after clicking Refresh take precedence over the response.
+            next.settings = applySettingsChanges(base, local, updated);
+            if (settingsTimer.current !== undefined) window.clearTimeout(settingsTimer.current);
+            settingsTimer.current = undefined;
+            pendingSettings.current = undefined;
+            const serialized = JSON.stringify(next.settings);
+            const persisted = writeStorage(SETTINGS_KEY, serialized === JSON.stringify(desktop) ? undefined : serialized);
+            setSettingsError(persisted ? undefined : "Unable to save settings in this browser");
+          }
+          show(next);
           if (!stored) setError("Connected, but the connection could not be saved locally");
           else if (!writeOnlineCache(remember, file)) setError("Connected, but the snapshot could not be cached on this device");
           else setError(warning);
@@ -230,7 +254,7 @@ export function OnlineApp() {
     void cleanDataBookmarks().catch(() => undefined);
     const loadSaved = () => {
       const saved = readOnlineToken();
-      if (saved.token) void connect(saved.token, saved.remember, true);
+      if (saved.token) void connect(saved.token, saved.remember, "automatic");
       else setState((previous) => previous ?? onlineState());
     };
     loadSaved();
@@ -332,8 +356,8 @@ export function OnlineApp() {
         await new GistClient(state.token).saveLanguage(gistId, setting);
         setState((previous) => (previous?.token === state.token && previous?.sync.gistId === gistId ? { ...previous, language: setting } : previous));
       }}
-      onSaveToken={(token, remember) => void connect(token, remember)}
-      onRefresh={state.tokenConfigured ? () => void connect(state.token!, Boolean(state.rememberToken)) : undefined}
+      onSaveToken={(token, remember) => void connect(token, remember, "connect")}
+      onRefresh={state.tokenConfigured ? () => void connect(state.token!, Boolean(state.rememberToken), "refresh") : undefined}
     />
   );
 }
