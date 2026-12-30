@@ -2069,6 +2069,10 @@ a:focus-visible,
 .sync-actions:not(:has(a)) {
   grid-template-columns: 1fr 1fr;
 }
+.sync-actions-readonly,
+.sync-actions-readonly:not(:has(a)) {
+  grid-template-columns: 1fr;
+}
 .sync-actions a {
   display: grid;
   place-items: center;

@@ -9,7 +9,7 @@
   </head>
   <body>
     <h1>Firstlight 隐私政策</h1>
-    <p>更新日期：2026-09-07。适用于此仓库构建的 Firstlight Chrome 扩展及 Online 网页版。</p>
+    <p>更新日期：2026-12-30。适用于此仓库构建的 Firstlight Chrome 扩展及 Online 网页版。</p>
     <h2>处理哪些数据、用于什么</h2>
     <p>
       Firstlight 读取 Chrome 书签栏的名称、URL 和文件夹层级，处理你写入的 Notes、显示设置及 GitHub
@@ -18,8 +18,9 @@
     <h2>存储与传输</h2>
     <p>
       扩展以 Chrome Bookmarks 为书签来源，将 Notes、设置、同步元数据、未完成对比及最近三份恢复点保存在浏览器本机。Token
-      默认放在扩展会话存储；用户明确勾选记住后保存在本地持久存储。Online 默认使用标签页会话存储保存 Token，勾选记住后使用
-      localStorage；显示设置和排序偏好保存在本地，远端快照不做长期缓存。
+      默认放在扩展会话存储；用户明确勾选记住后保存在本地持久存储。Online 将 Token 和最近一次验证通过的快照保存在当前标签页的 sessionStorage；勾选记住后改用
+      localStorage，供同一浏览器的标签页共用。缓存保留加密的 Notes 正文，书签、设置和笔记元数据可直接读取。10
+      分钟是检查更新的间隔，不是删除期限。显示设置和排序偏好保存在本地。
     </p>
     <p>
       用户连接 GitHub 后，Token 直接发送到 api.github.com 或 gist.githubusercontent.com 用于鉴权。扩展将完整书签、Notes 和同步设置上传到用户账号下的 Secret
@@ -38,8 +39,8 @@
     </p>
     <h2>控制和删除</h2>
     <p>
-      清空 Token 并点击 CLEAR 可断开连接并清除保存的凭证；在 GitHub 撤销 Token 才能使凭证失效。删除扩展会清除其本地存储，但不会删除 Chrome 书签或 GitHub
-      Gist。Online 本地数据可通过浏览器的网站数据设置清除。远端 Gist 和其历史记录由 GitHub 管理；删除请求需要在你的 GitHub 账号内操作。
+      清空 Token 并点击 CLEAR 可断开连接并清除保存的凭证以及 Online 对应的快照缓存；在 GitHub 撤销 Token 才能使凭证失效。删除扩展会清除其本地存储，但不会删除
+      Chrome 书签或 GitHub Gist。Online 本地数据可通过浏览器的网站数据设置清除。远端 Gist 和其历史记录由 GitHub 管理；删除请求需要在你的 GitHub 账号内操作。
     </p>
     <h2>安全边界与联系</h2>
     <p>

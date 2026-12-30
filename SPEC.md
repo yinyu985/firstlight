@@ -267,7 +267,8 @@ Firstlight MVP 面向同一用户在不同地点交替使用设备的场景，�
 - Online 的只读边界只限制远端数据写入、Chrome 书签操作和 Notes 编辑；背景、前景、主题、Clock、Search、Home Grid、Bookmark alignment 与 Open target 等显示配置必须可以在 Online 设置界面调整并仅保存于当前浏览器本地。
 - Online 找不到对应 Gist 时安静显示空状态；不创建 Gist，不显示要求初始化的提示。
 - Online 不提供书签编辑、拖拽、排序或恢复操作。
-- Online 不缓存 GitHub API 的授权响应。
+- Online 不缓存 GitHub API 的授权响应。仅保存验证通过的 `firstlight.json` 文件、来源和检查时间；Notes 正文保持密文，缓存通过当前 Token 解密校验后才能显示。缓存与 Token 使用相同存储范围，断开或更换连接时清除。
+- 打开或切回页面时优先展示缓存。10 分钟内不自动请求 GitHub，超时则后台发现最新 Gist；仅在 ID 或 `updated_at` 改变时重新下载。查无结果也缓存 10 分钟。记住连接时通过 Web Locks 合并并发检查。失败保留可用快照，自动重试至少等 1 分钟并遵守限流时间。不定时轮询；SYNC → REFRESH NOW 可手动重读。
 - Online 的 token 只保存在当前浏览器本地；帮助、错误和诊断信息必须脱敏。
 - Online 首版不使用自定义 Service Worker；如果未来需要离线缓存，只允许缓存同源静态 GET 资源。
 

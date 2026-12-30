@@ -1,4 +1,4 @@
-const TOKEN_KEY = "firstlight.online.token";
+export const TOKEN_KEY = "firstlight.online.token";
 
 export function readOnlineToken(): { token?: string; remember: boolean } {
   try {

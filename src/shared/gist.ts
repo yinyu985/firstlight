@@ -280,9 +280,9 @@ export class GistClient {
     }
   }
 
-  async read(gistId: string): Promise<RemoteSnapshot> {
+  async read(gistId: string, onVerifiedFile?: (content: string) => void): Promise<RemoteSnapshot> {
     const gist = await this.getSecretGist(gistId);
-    return this.decodeRemote(gist, this.token);
+    return this.decodeRemote(gist, this.token, false, onVerifiedFile);
   }
 
   /** Only a user-requested upload may use this path to replace a validated plaintext snapshot. */
@@ -291,7 +291,12 @@ export class GistClient {
     return this.decodeRemote(gist, this.token, true);
   }
 
-  private async decodeRemote(gist: GistResponse, decryptionToken: string, allowPlaintextNotes = false): Promise<RemoteSnapshot> {
+  private async decodeRemote(
+    gist: GistResponse,
+    decryptionToken: string,
+    allowPlaintextNotes = false,
+    onVerifiedFile?: (content: string) => void
+  ): Promise<RemoteSnapshot> {
     const file = gist.files[SNAPSHOT_FILE_NAME];
     if (!file) throw new GitHubError(`${SNAPSHOT_FILE_NAME} is missing from the Gist`);
     let content = file.content;
@@ -313,6 +318,7 @@ export class GistClient {
       updatedAt: gist.updated_at,
       ...decoded
     };
+    onVerifiedFile?.(content);
     this.verifiedReads.set(remote, gist.id);
     return remote;
   }

@@ -73,6 +73,7 @@ interface Props {
   onOpenBookmark: (url: string) => void;
   onSaveSettings?: (settings: SyncedSettings) => void;
   onSaveToken?: (token: string, rememberToken: boolean) => void;
+  onRefresh?: () => void;
   onUpload?: () => void;
   onImportBookmarks?: () => void;
   onCompareRemote?: () => void;
@@ -1481,6 +1482,13 @@ export function AppShell(props: Props) {
                       OPEN SOURCE GIST ↗
                     </a>
                   </p>
+                )}
+                {readonly && props.onRefresh && (
+                  <div className="compact-actions sync-actions sync-actions-readonly">
+                    <button disabled={busy || !state.tokenConfigured} onClick={props.onRefresh}>
+                      {busy ? "REFRESHING…" : "REFRESH NOW"}
+                    </button>
+                  </div>
                 )}
                 {!readonly && (
                   <div className="compact-actions sync-actions">

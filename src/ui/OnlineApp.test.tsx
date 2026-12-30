@@ -1,11 +1,17 @@
 // @vitest-environment jsdom
 import { act, StrictMode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ONLINE_CACHE_TTL_MS, readOnlineCache, writeOnlineCache } from "./onlineCache";
 import { OnlineApp } from "./OnlineApp";
 import { DEFAULT_SETTINGS, snapshotFrom } from "../shared/model";
 import { click, control, input, key, mountUi } from "./testing";
 
 vi.mock("./DynamicBackground", () => ({ DynamicBackground: () => null }));
+// The storage tests exercise real encrypted files. Here we control network timing.
+vi.mock("../shared/notesEnvelope", () => ({
+  decodeGistSnapshot: async (title: string) => ({ snapshot: snapshotFrom([{ title, url: "https://cached.test" }], DEFAULT_SETTINGS) })
+}));
+const gistCalls = { discover: 0, read: 0, failRead: false, empty: false };
 vi.mock("../shared/gist", async () => {
   const actual = await vi.importActual<typeof import("../shared/gist")>("../shared/gist");
   return {
@@ -13,15 +19,20 @@ vi.mock("../shared/gist", async () => {
     GistClient: class {
       constructor(private token: string) {}
       async discover() {
+        gistCalls.discover += 1;
         if (this.token === "offline-token") throw new Error("Network unavailable");
         if (this.token !== "valid-test-token") throw new Error("Bad credentials");
-        return [{ gistId: "a", updatedAt: "2026-08-03T02:00:00Z" }];
+        return gistCalls.empty ? [] : [{ gistId: "a", updatedAt: "2026-08-03T02:00:00Z" }];
       }
-      async read() {
+      async read(_id: string, verified: (text: string) => void) {
+        gistCalls.read += 1;
+        if (gistCalls.failRead) throw new Error("Network unavailable");
+        verified("Old account");
         return {
           snapshot: snapshotFrom([{ title: "Old account", url: "https://old.test" }], DEFAULT_SETTINGS),
           gistId: "a",
-          htmlUrl: "https://gist.github.com/a"
+          htmlUrl: "https://gist.github.com/a",
+          updatedAt: "2026-08-03T02:00:00Z"
         };
       }
     }
@@ -29,11 +40,19 @@ vi.mock("../shared/gist", async () => {
 });
 
 let mounted: Awaited<ReturnType<typeof mountUi>> | undefined;
+function cacheSnapshot(title = "Cached account", fetchedAt = Date.now(), remoteUpdatedAt = "2026-08-01T02:00:00Z") {
+  writeOnlineCache(true, { gistId: "a", gistUrl: "https://gist.github.com/a", remoteUpdatedAt, content: title }, fetchedAt);
+}
+
 afterEach(async () => {
   await mounted?.unmount();
   vi.useRealTimers();
   localStorage.clear();
   sessionStorage.clear();
+  gistCalls.discover = 0;
+  gistCalls.read = 0;
+  gistCalls.failRead = false;
+  gistCalls.empty = false;
 });
 
 describe("Online connection state", () => {
@@ -106,5 +125,98 @@ describe("Online local persistence", () => {
     await click(button);
     expect(localStorage.getItem("firstlight.online.token")).toBeNull();
     expect(sessionStorage.getItem("firstlight.online.token")).toBeNull();
+  });
+});
+
+describe("Online snapshot cache in the app", () => {
+  it("renders a fresh cache immediately without calling GitHub", async () => {
+    localStorage.setItem("firstlight.online.token", "valid-test-token");
+    cacheSnapshot();
+    mounted = await mountUi(<OnlineApp />);
+    expect(document.querySelector(".bookmark-cell")?.textContent).toContain("Cached account");
+    expect(document.querySelector(".sync-toast")).toBeNull();
+    expect(gistCalls.discover).toBe(0);
+    expect(gistCalls.read).toBe(0);
+  });
+
+  it("keeps showing a stale cache when its background refresh fails and does not retry on every open", async () => {
+    localStorage.setItem("firstlight.online.token", "valid-test-token");
+    cacheSnapshot("Stale account", Date.now() - ONLINE_CACHE_TTL_MS - 1);
+    gistCalls.failRead = true;
+    mounted = await mountUi(<OnlineApp />);
+    expect(document.querySelector(".bookmark-cell")?.textContent).toContain("Stale account");
+    expect(gistCalls.discover).toBe(1);
+    await mounted.unmount();
+    mounted = undefined;
+
+    mounted = await mountUi(<OnlineApp />);
+    expect(document.querySelector(".bookmark-cell")?.textContent).toContain("Stale account");
+    expect(gistCalls.discover).toBe(1);
+  });
+
+  it("refreshes a stale cache in the background and survives a transient outage", async () => {
+    localStorage.setItem("firstlight.online.token", "valid-test-token");
+    cacheSnapshot("Stale account", Date.now() - ONLINE_CACHE_TTL_MS - 1);
+    mounted = await mountUi(<OnlineApp />);
+    expect(document.querySelector(".bookmark-cell")?.textContent).toContain("Old account");
+    expect(gistCalls.discover).toBe(1);
+    expect(gistCalls.read).toBe(1);
+    expect((await readOnlineCache("valid-test-token", true))?.snapshot?.bookmarks[0]?.title).toBe("Old account");
+    await mounted.unmount();
+    mounted = await mountUi(<OnlineApp />);
+    expect(document.querySelector(".bookmark-cell")?.textContent).toContain("Old account");
+    expect(gistCalls.discover).toBe(1);
+  });
+
+  it("lets the settings button force a refresh despite the cache TTL and failure backoff", async () => {
+    localStorage.setItem("firstlight.online.token", "valid-test-token");
+    cacheSnapshot("Cached account");
+    mounted = await mountUi(<OnlineApp />);
+    expect(gistCalls.discover).toBe(0);
+    await click(control("Open settings"));
+    await click([...document.querySelectorAll<HTMLButtonElement>(".sync-actions-readonly button")][0]!);
+    expect(document.querySelector(".bookmark-cell")?.textContent).toContain("Old account");
+    expect(gistCalls.discover).toBe(1);
+
+    gistCalls.failRead = true;
+    await click([...document.querySelectorAll<HTMLButtonElement>(".sync-actions-readonly button")][0]!);
+    expect(document.querySelector(".bookmark-cell")?.textContent).toContain("Old account");
+    gistCalls.failRead = false;
+    await click(document.querySelector<HTMLButtonElement>(".sync-actions-readonly button")!);
+    expect(gistCalls.discover).toBe(3);
+    expect(document.querySelector(".bookmark-cell")?.textContent).toContain("Old account");
+    await key(control("GitHub token"), "Escape");
+  });
+
+  it("checks metadata only when an expired snapshot is unchanged", async () => {
+    localStorage.setItem("firstlight.online.token", "valid-test-token");
+    cacheSnapshot("Unchanged", Date.now() - ONLINE_CACHE_TTL_MS, "2026-08-03T02:00:00Z");
+    mounted = await mountUi(<OnlineApp />);
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    expect(document.querySelector(".bookmark-cell")?.textContent).toContain("Unchanged");
+    expect(gistCalls.discover).toBe(1);
+    expect(gistCalls.read).toBe(0);
+  });
+
+  it.each(["offline-token", "valid-test-token"])("does not repeat cold failures or empty discoveries on reload: %s", async (token) => {
+    localStorage.setItem("firstlight.online.token", token);
+    gistCalls.empty = true;
+    mounted = await mountUi(<OnlineApp />);
+    await mounted.unmount();
+    mounted = await mountUi(<OnlineApp />);
+    expect(gistCalls.discover).toBe(1);
+    expect(gistCalls.read).toBe(0);
+  });
+
+  it("clears the cached snapshot when disconnecting", async () => {
+    localStorage.setItem("firstlight.online.token", "valid-test-token");
+    cacheSnapshot();
+    mounted = await mountUi(<OnlineApp />);
+    expect(document.querySelector(".bookmark-cell")?.textContent).toContain("Cached account");
+    await click(control("Open settings"));
+    await input(control<HTMLInputElement>("GitHub token"), "");
+    await click(document.querySelector<HTMLButtonElement>(".token-row button")!);
+    expect(await readOnlineCache("valid-test-token", true)).toBeUndefined();
+    expect(document.querySelector(".bookmark-cell")).toBeNull();
   });
 });
