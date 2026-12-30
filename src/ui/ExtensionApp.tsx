@@ -5,6 +5,8 @@ import { AppShell } from "./AppShell";
 import { applyStatePatch, type StatePatch } from "../shared/statePatch";
 import { clearPendingNotes, keepPendingNotes, readPendingNotes } from "./notes/pendingNotes";
 import { canRetrySave, SaveError } from "../shared/saveError";
+import { startupLanguage } from "./i18n";
+import { localizeMessage } from "./messageTranslations";
 
 let serverState: AppState | undefined;
 
@@ -327,7 +329,7 @@ export function ExtensionApp() {
     return (
       <div className="boot-screen">
         <img src="./firstlight-mark.png" alt="Firstlight" />
-        {error && <span>{error}</span>}
+        {error && <span>{localizeMessage(startupLanguage(), error)}</span>}
       </div>
     );
 
@@ -347,6 +349,7 @@ export function ExtensionApp() {
       openSetupOnLaunch={state.openSetupOnLaunch}
       onOpenBookmark={openBookmark}
       onSaveSettings={saveSettings}
+      onSaveLanguage={async (setting, gistId) => acceptState(await request({ type: "SAVE_LANGUAGE", setting, gistId }))}
       onImportBookmarks={() => void act({ type: "IMPORT_BOOKMARKS" })}
       onSaveToken={(token, rememberToken) => void act({ type: "SAVE_TOKEN", token, rememberToken })}
       onUpload={() => void actAfterSettings({ type: "UPLOAD_NOW" })}

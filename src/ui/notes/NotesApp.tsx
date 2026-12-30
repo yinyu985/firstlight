@@ -18,6 +18,7 @@ import { scrollbarMetrics, type ScrollbarMetrics } from "../scrollbar";
 import type { NoteSortMode } from "./types";
 import { VirtualItems } from "../VirtualItems";
 import { focusableElements } from "../focus";
+import { useI18n } from "../i18n";
 
 interface NotesSidebarProps {
   notes: {
@@ -54,22 +55,23 @@ function NotesSidebar({
   onCancelDelete,
   readonly = false
 }: NotesSidebarProps) {
+  const { t } = useI18n();
   return (
     <aside className="notes-sidebar">
       <header className="notes-sidebar-header">
         <div className="notes-sidebar-title">
-          <h2>Notes</h2>
+          <h2>{t("Notes", "笔记")}</h2>
         </div>
         <div className="setting-line notes-sort-row">
-          <label>SORT BY</label>
-          <div className="segmented" role="group" aria-label="Sort notes">
+          <label>{t("SORT BY", "排序方式")}</label>
+          <div className="segmented" role="group" aria-label={t("Sort notes", "笔记排序")}>
             <button
               type="button"
               aria-pressed={sortMode === "updated-desc"}
               className={sortMode === "updated-desc" ? "selected" : ""}
               onClick={() => onSortChange("updated-desc")}
             >
-              MODIFIED
+              {t("MODIFIED", "修改时间")}
             </button>
             <button
               type="button"
@@ -77,7 +79,7 @@ function NotesSidebar({
               className={sortMode === "created-desc" ? "selected" : ""}
               onClick={() => onSortChange("created-desc")}
             >
-              CREATED
+              {t("CREATED", "创建时间")}
             </button>
           </div>
         </div>
@@ -87,10 +89,10 @@ function NotesSidebar({
         <Search className="notes-search-icon" size={17} strokeWidth={1.7} aria-hidden="true" />
         <input
           className="notes-search"
-          aria-label="Search notes"
+          aria-label={t("Search notes", "搜索笔记")}
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
-          placeholder="SEARCH NOTES"
+          placeholder={t("SEARCH NOTES", "搜索笔记")}
           autoComplete="off"
         />
       </div>
@@ -111,7 +113,7 @@ function NotesSidebar({
                   if (!readonly) onStartDelete(note.id);
                 }}
               >
-                <span className="notes-item-title">{note.title || "New note"}</span>
+                <span className="notes-item-title">{note.title || t("New note", "新笔记")}</span>
                 <span className="notes-item-time">{formatNoteDate(note.updatedAt)}</span>
               </button>
               {!readonly &&
@@ -120,7 +122,7 @@ function NotesSidebar({
                     <button
                       type="button"
                       className="notes-delete-btn notes-delete-confirm-btn notes-delete-confirm-yes"
-                      aria-label={`Confirm delete ${note.title || "new note"}`}
+                      aria-label={`${t("Confirm delete ", "确认删除")}${note.title || t("new note", "新笔记")}`}
                       onClick={() => onConfirmDelete(note.id)}
                     >
                       <Check size={15} strokeWidth={1.7} aria-hidden="true" />
@@ -128,7 +130,7 @@ function NotesSidebar({
                     <button
                       type="button"
                       className="notes-delete-btn notes-delete-confirm-btn notes-delete-confirm-no"
-                      aria-label={`Cancel deleting ${note.title || "new note"}`}
+                      aria-label={`${t("Cancel deleting ", "取消删除")}${note.title || t("new note", "新笔记")}`}
                       onClick={onCancelDelete}
                     >
                       <X size={15} strokeWidth={1.7} aria-hidden="true" />
@@ -138,7 +140,7 @@ function NotesSidebar({
                   <button
                     type="button"
                     className="notes-delete-btn"
-                    aria-label={`Delete ${note.title || "new note"}`}
+                    aria-label={`${t("Delete ", "删除")}${note.title || t("new note", "新笔记")}`}
                     onClick={(event) => {
                       event.stopPropagation();
                       onStartDelete(note.id);
@@ -149,12 +151,18 @@ function NotesSidebar({
                 ))}
             </div>
           )}
-          empty={<div className="notes-list-empty" aria-hidden="true" />}
+          empty={
+            query.trim() && (
+              <div className="notes-list-empty" role="status">
+                {t("No matching notes", "没有匹配的笔记")}
+              </div>
+            )
+          }
         />
       </div>
 
       {!readonly && (
-        <button type="button" className="notes-new-btn" onClick={onCreate} aria-label="Create new note">
+        <button type="button" className="notes-new-btn" onClick={onCreate} aria-label={t("Create new note", "新建笔记")}>
           <Plus size={22} strokeWidth={1.8} aria-hidden="true" />
         </button>
       )}
@@ -162,10 +170,13 @@ function NotesSidebar({
   );
 }
 
-function NotesEmptyState() {
+function NotesEmptyState({ hasNotes = false }: { hasNotes?: boolean }) {
+  const { t } = useI18n();
   return (
     <section className="notes-editor notes-editor-empty">
-      <div className="notes-editor-empty-inner" aria-hidden="true"></div>
+      <div className="notes-editor-empty-inner" role="status">
+        {hasNotes ? t("Select a note", "请选择笔记") : t("No notes yet", "暂无笔记")}
+      </div>
     </section>
   );
 }
@@ -185,6 +196,7 @@ interface NotesEditorProps {
 }
 
 function NotesEditor({ selectedId, title, content, onTitleChange, onContentChange, createdAt, updatedAt, readonly = false }: NotesEditorProps) {
+  const { t } = useI18n();
   const titleInputRef = useRef<HTMLInputElement>(null);
   const contentRef = useRef<HTMLTextAreaElement>(null);
   const scrollbarDragRef = useRef<{ pointerId: number; startY: number; startScrollTop: number } | null>(null);
@@ -217,7 +229,7 @@ function NotesEditor({ selectedId, title, content, onTitleChange, onContentChang
     if (travel > 0) area.scrollTop = drag.startScrollTop + ((event.clientY - drag.startY) / travel) * scrollRange;
   };
 
-  if (!selectedId) return <NotesEmptyState />;
+  if (!selectedId) return <NotesEmptyState hasNotes />;
 
   return (
     <div className="notes-editor-column">
@@ -226,9 +238,9 @@ function NotesEditor({ selectedId, title, content, onTitleChange, onContentChang
           ref={titleInputRef}
           className="notes-title"
           value={title}
-          placeholder="Untitled"
+          placeholder={t("Untitled", "无标题")}
           onChange={(event) => onTitleChange(event.target.value)}
-          aria-label="Note title"
+          aria-label={t("Note title", "笔记标题")}
           readOnly={readonly}
         />
         <div className="notes-divider" />
@@ -237,10 +249,10 @@ function NotesEditor({ selectedId, title, content, onTitleChange, onContentChang
             ref={contentRef}
             className="notes-content"
             value={content}
-            placeholder="Start writing..."
+            placeholder={t("Start writing...", "开始写作…")}
             onChange={(event) => onContentChange(event.target.value)}
             onScroll={(event) => setScrollbar(scrollbarMetrics(event.currentTarget, { inset: NOTES_SCROLLBAR_INSET, maxLength: NOTES_SCROLLBAR_MAX_LENGTH }))}
-            aria-label="Note content"
+            aria-label={t("Note content", "笔记内容")}
             readOnly={readonly}
           />
           {scrollbar.visible && (
@@ -268,13 +280,28 @@ function NotesEditor({ selectedId, title, content, onTitleChange, onContentChang
       </section>
       <footer className="notes-statusbar">
         <span className="notes-stats">
-          <span>Lines: {contentStats.lines}</span>
-          <span>Characters: {contentStats.characters}</span>
-          <span>Size: {contentStats.size}</span>
+          <span>
+            {t("Lines: ", "行数：")}
+            {contentStats.lines}
+          </span>
+          <span>
+            {t("Characters: ", "字符数：")}
+            {contentStats.characters}
+          </span>
+          <span>
+            {t("Size: ", "大小：")}
+            {contentStats.size}
+          </span>
         </span>
         <span className="notes-meta">
-          <span>Last edited: {formatNoteDate(updatedAt)}</span>
-          <span>Created: {formatNoteDate(createdAt)}</span>
+          <span>
+            {t("Last edited: ", "上次编辑：")}
+            {formatNoteDate(updatedAt)}
+          </span>
+          <span>
+            {t("Created: ", "创建时间：")}
+            {formatNoteDate(createdAt)}
+          </span>
         </span>
       </footer>
     </div>
@@ -298,6 +325,7 @@ export const NotesApp = forwardRef<NotesAppHandle, NotesAppProps>(function Notes
   { initialNotes, onSave, onDraft, readonly = false, externalResetKey },
   ref
 ) {
+  const { t } = useI18n();
   const {
     filteredNotes,
     selectedNote,
@@ -315,6 +343,7 @@ export const NotesApp = forwardRef<NotesAppHandle, NotesAppProps>(function Notes
     deleteNote,
     pausePersistence,
     resumePersistence,
+    isReady,
     hasNotes
   } = useNotes({ initialNotes, onSave, onDraft, externalResetKey });
 
@@ -425,7 +454,7 @@ export const NotesApp = forwardRef<NotesAppHandle, NotesAppProps>(function Notes
         ref={windowRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Notes"
+        aria-label={t("Notes", "笔记")}
         tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
         onMouseDown={(event) => {
@@ -470,7 +499,7 @@ export const NotesApp = forwardRef<NotesAppHandle, NotesAppProps>(function Notes
             readonly={readonly}
           />
         ) : (
-          <NotesEmptyState />
+          isReady && <NotesEmptyState />
         )}
       </div>
     </div>

@@ -1,4 +1,5 @@
 import { defineConfig } from "@playwright/test";
+import { launchOptions } from "./e2e/browser";
 
 export default defineConfig({
   testDir: "./e2e",
@@ -8,6 +9,8 @@ export default defineConfig({
   reporter: process.env.CI ? "github" : "list",
   use: {
     baseURL: "http://127.0.0.1:4173",
+    launchOptions,
+    locale: "en-US",
     screenshot: "only-on-failure",
     trace: "retain-on-failure"
   },

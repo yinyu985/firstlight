@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { json } from "@codemirror/lang-json";
 import { MergeView } from "@codemirror/merge";
+import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { X } from "lucide-react";
 import type { DiffPayload, ThemeMode } from "../shared/model";
 import { downloadSnapshot, prepareDiffDocuments } from "./diffDocuments";
 import { scrollbarMetrics, type ScrollbarMetrics } from "./scrollbar";
+import { useI18n } from "./i18n";
 import { focusableElements } from "./focus";
 
 interface Props {
@@ -43,13 +45,14 @@ function diffTheme(mode: ThemeMode) {
 }
 
 export function DiffView({ diff, themeMode = "dark", busy = false, onClose, onUseLeft, onUseRight }: Props) {
+  const { language, t, message } = useI18n();
   const host = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLElement | null>(null);
   const dialog = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
-  const [documents, setDocuments] = useState<{ left: string; right: string; summarized: boolean }>();
+  const [documents, setDocuments] = useState<{ left: string; right: string; summarized: boolean; language: typeof language }>();
   const [generationError, setGenerationError] = useState<Error>();
   const [closing, setClosing] = useState(false);
   const [scrollbar, setScrollbar] = useState<ScrollbarMetrics>({ visible: false, offset: 0, length: DIFF_SCROLLBAR_MAX_LENGTH });
@@ -59,9 +62,9 @@ export function DiffView({ diff, themeMode = "dark", busy = false, onClose, onUs
     let active = true;
     setDocuments(undefined);
     setGenerationError(undefined);
-    prepareDiffDocuments(diff)
+    prepareDiffDocuments(diff, language)
       .then((next) => {
-        if (active) setDocuments(next);
+        if (active) setDocuments({ ...next, language });
       })
       .catch((error: unknown) => {
         if (active) setGenerationError(error instanceof Error ? error : new Error("Unable to prepare comparison"));
@@ -69,7 +72,7 @@ export function DiffView({ diff, themeMode = "dark", busy = false, onClose, onUs
     return () => {
       active = false;
     };
-  }, [diff]);
+  }, [diff, language]);
 
   useEffect(() => {
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -104,10 +107,22 @@ export function DiffView({ diff, themeMode = "dark", busy = false, onClose, onUs
 
   useEffect(() => {
     if (!host.current || !documents) return;
+    const zh = documents.language === "zh";
     const theme = diffTheme(themeMode);
+    const editor = (doc: string, label: string) => ({
+      doc,
+      extensions: [
+        json(),
+        EditorView.editable.of(false),
+        EditorView.lineWrapping,
+        theme,
+        EditorView.contentAttributes.of({ "aria-label": label }),
+        EditorState.phrases.of(zh ? { "$ unchanged lines": "$ 行未更改" } : {})
+      ]
+    });
     const view = new MergeView({
-      a: { doc: documents.left, extensions: [json(), EditorView.editable.of(false), EditorView.lineWrapping, theme] },
-      b: { doc: documents.right, extensions: [json(), EditorView.editable.of(false), EditorView.lineWrapping, theme] },
+      a: editor(documents.left, zh ? "本地快照" : "Local snapshot"),
+      b: editor(documents.right, zh ? "远程快照" : "Remote snapshot"),
       parent: host.current,
       collapseUnchanged: { margin: 3, minSize: 8 }
     });
@@ -148,29 +163,33 @@ export function DiffView({ diff, themeMode = "dark", busy = false, onClose, onUs
   if (closing) return null;
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Snapshot comparison">
+    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={t("Snapshot comparison", "快照对比")}>
       <section className="diff-dialog" ref={dialog}>
         <header className="diff-header">
-          <h2>SNAPSHOT DIFF</h2>
+          <h2>{t("SNAPSHOT DIFF", "快照对比")}</h2>
           <a className="diff-gist-link" href={`https://gist.github.com/${encodeURIComponent(diff.gistId)}`} target="_blank" rel="noopener noreferrer">
-            OPEN GIST ↗
+            {t("OPEN GIST ↗", "打开 Gist ↗")}
           </a>
-          <button ref={closeRef} className="icon-button" onClick={() => dismiss(onClose)} aria-label="Close">
+          <button ref={closeRef} className="icon-button" onClick={() => dismiss(onClose)} aria-label={t("Close", "关闭")}>
             <X size={20} />
           </button>
         </header>
         <div className="diff-labels">
-          <span>LOCAL CURRENT</span>
-          <span>GIST REMOTE</span>
+          <span>{t("LOCAL CURRENT", "本地当前版本")}</span>
+          <span>{t("GIST REMOTE", "Gist 远程版本")}</span>
         </div>
         {documents?.summarized && (
           <p className="diff-summary-notice" role="status">
-            Large snapshot — summary preview. Download originals to review the full changes.
+            {message("Large snapshot — summary preview. Download originals to review the full changes.")}
           </p>
         )}
         <div className="merge-frame">
           <div className="merge-host" ref={host}>
-            {!documents && <div className="loading">GENERATING LOCAL DIFF…</div>}
+            {!documents && (
+              <div className="loading" role="status">
+                {message("GENERATING LOCAL DIFF…")}
+              </div>
+            )}
           </div>
           {scrollbar.visible && (
             <div className="diff-scrollbar" aria-hidden="true">
@@ -198,18 +217,18 @@ export function DiffView({ diff, themeMode = "dark", busy = false, onClose, onUs
           {documents?.summarized && (
             <>
               <button className="button secondary" onClick={() => downloadSnapshot(diff.left, "firstlight-local.json")}>
-                DOWNLOAD LOCAL
+                {t("DOWNLOAD LOCAL", "下载本地版本")}
               </button>
               <button className="button secondary" onClick={() => downloadSnapshot(diff.right, "firstlight-remote.json")}>
-                DOWNLOAD REMOTE
+                {t("DOWNLOAD REMOTE", "下载远程版本")}
               </button>
             </>
           )}
           <button className="button secondary" disabled={busy} onClick={() => dismiss(onUseLeft)}>
-            USE LOCAL
+            {t("USE LOCAL", "使用本地版本")}
           </button>
           <button className="button primary" disabled={busy} onClick={() => dismiss(onUseRight)}>
-            USE REMOTE
+            {t("USE REMOTE", "使用远程版本")}
           </button>
         </footer>
       </section>

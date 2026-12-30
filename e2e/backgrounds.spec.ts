@@ -68,7 +68,7 @@ for (const effect of ["galaxy", "silk", "flash"] as const) {
     const before = await draws();
     if (effect === "silk") {
       await page.getByRole("button", { name: "Open settings" }).click();
-      await page.getByRole("slider", { name: "流动速度", exact: true }).fill("1");
+      await page.getByRole("slider", { name: "Flow speed", exact: true }).fill("1");
     } else {
       await page.mouse.move(100, 200);
       await page.mouse.move(600, 240, { steps: 3 });
@@ -130,8 +130,8 @@ test("Flash applies live parameters without recreating WebGL programs", async ({
   await expect.poll(programs).toBeGreaterThan(0);
   const before = await programs();
   await page.getByRole("button", { name: "Open settings" }).click();
-  await expect(page.getByRole("slider", { name: "颜色边缘精细度" })).toHaveValue("1440");
-  const slider = page.getByRole("slider", { name: "旋涡强度" });
+  await expect(page.getByRole("slider", { name: "Color resolution" })).toHaveValue("1440");
+  const slider = page.getByRole("slider", { name: "Swirl strength" });
   await expect(slider).toHaveCount(1);
   await slider.fill("24");
   await expect(slider).toHaveValue("24");

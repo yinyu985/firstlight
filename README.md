@@ -13,7 +13,6 @@ Firstlight 有两个运行端：
 
 ```bash
 npm ci
-npm run test:e2e:install
 npm run dev
 npm run dev:online
 ```
@@ -38,7 +37,7 @@ npm run build
 npm run check
 ```
 
-使用 Node 22、npm 10。`npm run check` 与 CI 使用相同的零警告 ESLint、全仓格式检查、类型检查、单元/集成覆盖率、真实 Chromium E2E、双目标构建和生产依赖审计。Linux 首次运行使用 `npx playwright install --with-deps chromium`。
+使用 Node 22、npm 10。`npm run check` 与 CI 使用相同的零警告 ESLint、全仓格式检查、类型检查、单元/集成覆盖率、真实 Chromium E2E、双目标构建和生产依赖审计。macOS 本机直接使用 `/Applications/Helium.app/Contents/MacOS/Helium`，可用 `HELIUM_EXECUTABLE_PATH` 指定已安装的 Helium。路径无效时停止，不自动下载浏览器。
 
 `npm run test:e2e` 使用独立临时浏览器配置及假 GitHub 响应，不读取用户的浏览器配置、Token 或书签。大列表、同步边界与 CSP 都有回归测试。
 
@@ -52,7 +51,8 @@ npm run check
 - Notes 保存会保留尚未确认的本地输入并在临时存储失败后重试；选择远端快照时会先停止未完成的 Notes 写入，避免旧草稿覆盖恢复结果。
 - Gist 绑定失效时扩展会重新发现最新快照。Online 优先显示本地快照。距上次检查满 10 分钟后，打开或切回页面时才自动查询最新的 Firstlight Gist；ID 和 `updated_at` 未变时不再下载文件。设置 → SYNC → REFRESH NOW 可立即重读。
 - Online 的快照和 Token 默认只保存在当前标签页会话中。勾选记住后，多个标签页共用缓存。快照保留 Notes 正文的加密格式，断开连接时清除。
-- Online 只读取 Gist，显示配置仅保存在 Online 所在浏览器本地。
+- 设置顶部的语言选项在两端即时生效：自动（中文浏览器使用简体中文，其余使用英语）、中文、English。语言偏好保存在同一 Secret Gist 的 `firstlight.language.json`，不参与书签与笔记的整份快照冲突判断。未连接时只保存本机偏好。
+- Online 仅在用户明确切换语言且已有连接时写入语言文件，不写入书签、笔记或 `firstlight.json`。其他显示配置仅保存在浏览器本地。另一端在下次读取 Gist 时应用语言；Online 可点「立即刷新」。
 
 ## 版本管理
 

@@ -1,77 +1,201 @@
 <!doctype html>
-<html lang="zh-CN">
+<html>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; base-uri 'none'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'" />
+    <title>Firstlight</title>
     <link rel="stylesheet" href="./help.css" />
-    <title>Firstlight 使用帮助</title>
+    <script src="./help-language.js"></script>
   </head>
   <body>
-    <h1>Firstlight 使用帮助</h1>
-    <p>Firstlight 扩展直接展示 Chrome 书签栏。连接 GitHub 后，书签、Notes 和显示设置会作为一个完整快照保存在你的 Secret Gist。Online 只读展示这个快照。</p>
-    <h2>连接 GitHub</h2>
-    <ol>
-      <li>
-        打开
-        <a href="https://github.com/settings/personal-access-tokens/new" rel="noreferrer">GitHub 的 fine-grained personal access token 页面</a
-        >，设置到期时间。账号权限只授予 Gists 读写权限；不要授予仓库、组织或管理权限。如果使用 classic token，只勾选 <code>gist</code>。所有设备和 Online
-        必须使用同一个 Token 才能解密 Notes，不能另建不同的只读 Token；Online 本身仍只发送读取请求。
-      </li>
-      <li>复制 Token，在 Firstlight 设置的 SYNC 中粘贴并保存。不要把 Token 发给他人、放进截图、网址或笔记。</li>
-      <li>
-        新连接默认仅保留当前会话。扩展在浏览器重启、扩展重载或更新后需要重新连接；Online 在该标签页会话结束后需要重新连接。只有勾选“Remember token on this
-        device”才会长期保存。旧版本已保存的 Token 会保留原来的长期保存选择；取消勾选后再次保存即可改为会话模式。
-      </li>
-      <li>扩展会自动寻找 Firstlight Gist；没有时立即用当前数据创建。存在多个时选择 GitHub 最近更新的一份。Online 不创建任何远端数据。</li>
-    </ol>
-    <h2>Online 主页如何更新</h2>
-    <p>
-      首次连接后，Online 优先显示本地快照。10 分钟内重复打开不会自动请求 GitHub。超过 10
-      分钟后，下次打开或切回页面时会在后台检查。检查失败时仍可使用上次的书签。 要立即查看扩展刚上传的内容，请点设置 → SYNC → REFRESH NOW。
-    </p>
-    <p>
-      仅在自己的设备上勾选 Remember token on this device，让新标签页共用连接和缓存。未勾选时只在当前标签页会话内保存。清空 Token 并点 CLEAR 会同时清除缓存。
-    </p>
-    <h2>同步、冲突与恢复</h2>
-    <p>
-      连接建立后，本地连续 10 秒没有修改才自动上传。双方同时变化会打开 Diff，让你选择保留哪一份。USE LOCAL 用本机完整快照覆盖远端；USE REMOTE
-      用远端完整快照替换本机书签栏、Notes 和同步设置。这不是逐条合并。
-    </p>
-    <p>
-      UPLOAD
-      是明确的本机优先覆盖操作。拿不准时先用对比功能。恢复前保留最近三份内部恢复点，用于写入失败或中断时回滚。大快照会显示摘要，并提供本机/远端原文下载；摘要不代表所有差异已经展示。
-    </p>
-    <h2>Notes 压缩、加密与更换 Token</h2>
-    <p>
-      上传时仅 Notes 正文自动 gzip 压缩，再用同一个 Gist Token 通过 HKDF-SHA-256 派生的 AES-256-GCM 密钥加密，不需要第二个密码。笔记标题、ID 和时间保留在
-      notes.items 中，方便直接在 Gist 检查；书签、设置和顶层时间也为明文。本地笔记和下载的 Diff 原文不加密。
-    </p>
-    <p>
-      所有设备与 Online 必须先更新到当前格式。旧明文 Notes 不参与自动同步，也不会在后台被覆盖；更新所有客户端后，可在扩展中明确点击 UPLOAD，
-      将经过完整校验的旧远端快照一次性替换为当前加密格式。已有 Gist 历史中的明文不会随新加密功能消失。
-    </p>
-    <p>
-      同账号更换 Token 请在仍保存旧 Token 的扩展中直接保存新 Token，不要先清空旧值。扩展使用旧 Token 解密远端 Notes，再用新 Token 重加密，验证后才切换；失败或
-      Worker 重启后暂停同步，再次保存同一个新 Token
-      可继续。在迁移完成前不能切换其他连接或清空凭证。迁移凭证各自遵循会话/记住选择，会话结束后可能需要重新输入。旧 Token
-      即使已撤销仍可在本地解密；字符串丢失则无法解开旧密文。其他设备和 Online 随后改用新 Token；历史密文仍需要当时的 Token。
-    </p>
-    <h2>断开与删除数据</h2>
-    <p>
-      清空 Token 输入框，点击 CLEAR，会清除 Firstlight 保存的 Token 并断开连接，不会删除你的 Chrome 书签、Notes 或 GitHub Gist。到
-      <a href="https://github.com/settings/tokens" rel="noreferrer">GitHub Token 设置</a>撤销 Token，才能使这份凭证在所有地方失效。远端快照需要你在 GitHub Gist
-      中主动删除；GitHub 可能保留历史版本，具体由其政策决定。
-    </p>
-    <h2>数据与书签页面</h2>
-    <p>
-      仅有 Gist 链接不能解密新版 Notes，但仍能读取笔记标题、ID、时间、书签、设置和旧明文历史。Token 泄露会同时暴露访问权限和 Notes 解密能力；GitHub 鉴权会收到
-      Token，因此此方案不对 GitHub 保密。请勿在同步笔记中保存密码、私钥或长期凭证。
-    </p>
-    <p>
-      打开 data: 书签可能执行该书签自带的脚本并访问它指定的网站。Online 使用隔离来源的启动器打开，书签无法读取 Firstlight 的 Token。javascript:、file:、chrome:
-      及自定义协议会完整保存在快照中，但 Firstlight 不直接执行或打开。
-    </p>
-    <p><a href="./privacy.html">隐私政策</a> · <a href="https://docs.github.com/en/rest/gists/gists" rel="noreferrer">GitHub Gist API 与权限说明</a></p>
+    <div class="language" role="group" aria-label="语言 / Language">
+      <button type="button" lang="zh-CN">中文</button>
+      <button type="button" lang="en">English</button>
+    </div>
+    <main>
+      <article lang="zh-CN">
+        <h1>Firstlight 使用帮助</h1>
+        <p>
+          Firstlight 扩展直接展示 Chrome 书签栏。连接 GitHub 后，扩展会将书签、Notes 和显示设置作为一个完整快照保存在你的 Secret Gist 中。Online
+          可以查看快照，但不能修改快照。
+        </p>
+        <h2>选择语言</h2>
+        <p>
+          在 Firstlight
+          设置中选择「自动」（Auto）、「中文」或「English」。自动模式跟随各设备的浏览器语言：中文环境显示简体中文，其他环境显示英文。同步的是你的选择，因此选择「自动」后，不同设备可能显示不同的语言。
+        </p>
+        <p>
+          语言偏好通过同一个 Secret Gist 中的独立文件 <code>firstlight.language.json</code> 同步。只有在已连接时主动更改语言，Online 才会写入这个文件。Online
+          不会向 GitHub 写入书签、Notes、其他设置或完整快照。页面顶部的语言按钮只切换帮助和隐私政策的显示语言，不会更改应用设置或写入 Gist。
+        </p>
+        <h2>连接 GitHub</h2>
+        <ol>
+          <li>
+            打开
+            <a href="https://github.com/settings/personal-access-tokens/new" rel="noreferrer">GitHub 的 fine-grained personal access token 页面</a
+            >，设置到期时间。账号权限只授予 Gists 读写权限；不要授予仓库、组织或管理权限。如果使用 classic token，只勾选 <code>gist</code>。所有设备和 Online
+            必须使用同一个 Token 才能解密 Notes，不能另建不同的只读 Token。
+          </li>
+          <li>复制 Token，在 Firstlight 设置的「同步」中粘贴并保存。不要把 Token 发给他人、放进截图、网址或笔记。</li>
+          <li>
+            新连接默认仅保留当前会话。扩展在浏览器重启、扩展重载或更新后需要重新连接；Online 在该标签页会话结束后需要重新连接。只有勾选在此设备上记住 Token
+            才会长期保存。旧版本已保存的 Token 会保留原来的长期保存选择；取消勾选后再次保存即可改为会话模式。
+          </li>
+          <li>扩展会自动寻找 Firstlight Gist；没有时立即用当前数据创建。存在多个时选择 GitHub 最近更新的一份。Online 不会创建 Gist。</li>
+        </ol>
+        <h2>Online 主页如何更新</h2>
+        <p>
+          Online 正常启动时只读，不写入 GitHub。首次连接后，Online 优先显示本地快照。10 分钟内重复打开不会自动请求 GitHub。超过 10
+          分钟后，下次打开或切回页面时会在后台检查。检查失败时仍可使用上次的书签。要立即查看扩展刚上传的内容，请点「设置 → 同步 → 立即刷新」。
+        </p>
+        <p>仅在自己的设备上选择记住 Token，让新标签页共用连接和缓存。未勾选时只在当前标签页会话内保存。清空 Token 并点击「清除」会同时清除缓存。</p>
+        <h2>扩展中的同步、冲突与恢复</h2>
+        <p>
+          连接建立后，本地连续 10
+          秒没有修改才自动上传快照。双方同时变化会打开差异对比，让你选择保留哪一份。选择本机版本会用本机完整快照覆盖远端；选择远端版本会用远端完整快照替换本机书签栏、Notes
+          和同步设置。这不是逐条合并。
+        </p>
+        <p>
+          「上传」会直接用本机版本覆盖远端。拿不准时先用对比功能。扩展会在恢复前创建内部恢复点，保留最近三份，用于写入失败或中断时回滚。大快照会显示摘要，并提供本机和远端原文下载；摘要不代表所有差异已经展示。
+        </p>
+        <h2>Notes 压缩、加密与更换 Token</h2>
+        <p>
+          上传时仅 Notes 正文自动 gzip 压缩，再用同一个 Gist Token 通过 HKDF-SHA-256 派生的 AES-256-GCM 密钥加密，不需要第二个密码。笔记标题、ID 和时间保留在
+          <code>notes.items</code> 中，方便直接在 Gist 检查；书签、设置和顶层时间也为明文。本地笔记和下载的对比原文不加密。
+        </p>
+        <p>
+          所有设备与 Online 必须先更新到当前格式。旧明文 Notes
+          不参与自动同步，也不会在后台被覆盖；更新所有客户端后，可在扩展中明确点击「上传」，将经过完整校验的旧远端快照一次性替换为当前加密格式。已有 Gist
+          历史中的明文不会随新加密功能消失。
+        </p>
+        <p>
+          同账号更换 Token 请在仍保存旧 Token 的扩展中直接保存新 Token，不要先清空旧值。扩展使用旧 Token 解密远端 Notes，再用新 Token
+          重加密，验证后才切换。失败或 Worker 重启后同步暂停，再次保存同一个新 Token 可继续。迁移完成前不能切换其他连接或清空凭证。
+        </p>
+        <p>
+          迁移凭证各自遵循会话或记住选择，会话结束后可能需要重新输入。旧 Token 即使已撤销仍可在本地解密；字符串丢失则无法解开旧密文。迁移成功后，其他设备和
+          Online 也要改用新 Token；历史密文仍需要当时的 Token。
+        </p>
+        <h2>断开与删除数据</h2>
+        <p>
+          清空 Token 输入框，点击「清除」，会清除 Firstlight 保存的 Token 并断开连接，不会删除你的 Chrome 书签、Notes 或 GitHub Gist。到
+          <a href="https://github.com/settings/tokens" rel="noreferrer">GitHub Token 设置</a>撤销 Token，才能使这份凭证在所有地方失效。远端数据需要你在 GitHub
+          Gist 中主动删除；GitHub 可能保留历史版本，具体由其政策决定。
+        </p>
+        <h2>数据与书签页面</h2>
+        <p>
+          仅有 Gist 链接不能解密新版 Notes 正文，但仍能读取笔记标题、ID、时间、书签、设置、语言偏好和旧明文历史。Token 泄露会同时暴露访问权限和 Notes
+          解密能力；GitHub 鉴权会收到 Token，因此此方案不对 GitHub 保密。请勿在同步笔记中保存密码、私钥或长期凭证。
+        </p>
+        <p>
+          打开 <code>data:</code> 书签可能执行该书签自带的脚本并访问它指定的网站。Online 使用隔离来源的启动器打开，书签无法读取 Firstlight 的
+          Token。<code>javascript:</code>、<code>file:</code>、<code>chrome:</code> 及自定义协议会完整保存在快照中，但 Firstlight 不直接执行或打开。
+        </p>
+        <p>
+          <a href="./privacy.html?lang=zh">隐私政策</a> · <a href="https://docs.github.com/en/rest/gists/gists" rel="noreferrer">GitHub Gist API 与权限说明</a>
+        </p>
+      </article>
+      <article lang="en">
+        <h1>Firstlight Help</h1>
+        <p>
+          The Firstlight extension displays your Chrome bookmarks bar. When you connect to GitHub, the extension saves your bookmarks, Notes and display
+          settings as one complete snapshot in your Secret Gist. Online can display the snapshot but cannot edit it.
+        </p>
+        <h2>Choose a language</h2>
+        <p>
+          In Firstlight settings, choose Auto, 中文 or English. Auto follows the browser language on each device: Simplified Chinese for Chinese locales and
+          English for all others. Firstlight syncs your choice, so devices set to Auto may show different languages.
+        </p>
+        <p>
+          The language preference syncs through a separate file, <code>firstlight.language.json</code>, in the same Secret Gist. Online writes only to that
+          file, and only when you explicitly change the language while connected. It never writes bookmarks, Notes, other settings or the full snapshot to
+          GitHub. The buttons at the top of this page only change the language of Help and the Privacy Policy. They do not change app settings or write to your
+          Gist.
+        </p>
+        <h2>Connect to GitHub</h2>
+        <ol>
+          <li>
+            <a href="https://github.com/settings/personal-access-tokens/new" rel="noreferrer">Create a fine-grained personal access token on GitHub</a> and set
+            an expiration date. Under account permissions, grant read and write access to Gists only. Do not grant repository, organization or admin
+            permissions. For a classic token, select only <code>gist</code>. Use the same token on all devices and in Online to decrypt Notes. A different
+            read-only token cannot decrypt them.
+          </li>
+          <li>Copy the token, paste it under Settings → SYNC in Firstlight and save it. Never share your token or include it in screenshots, URLs or notes.</li>
+          <li>
+            New connections last for the current session by default. Reconnect after a browser restart, an extension reload or update, or the end of an Online
+            tab session. Select “Remember token on this device” to keep it longer. Tokens saved persistently by older versions stay saved. To switch to session
+            storage, uncheck the box and save again.
+          </li>
+          <li>
+            The extension looks for a Firstlight Gist. If none exists, it immediately creates one with your current data. If there are several, it uses the one
+            most recently updated on GitHub. Online never creates a Gist.
+          </li>
+        </ol>
+        <h2>How Online checks for updates</h2>
+        <p>
+          Normal startup is read-only. After you connect, Online shows the cached snapshot first. Reopening it within 10 minutes does not automatically contact
+          GitHub. After that, Online checks in the background the next time you open or return to the page. If the check fails, you can still use your cached
+          bookmarks. To see a recent upload immediately, choose Settings → SYNC → REFRESH NOW.
+        </p>
+        <p>
+          Only remember the token on your own device. This lets tabs share the connection and cache. Otherwise, both last only for the current tab session.
+          Empty the token field and select CLEAR to remove the token and cache together.
+        </p>
+        <h2>Sync, conflicts and recovery in the extension</h2>
+        <p>
+          Once connected, the extension waits for 10 seconds without local changes before automatically uploading a snapshot. If both sides change, DIFF opens
+          so you can choose which version to keep. USE LOCAL overwrites the remote snapshot with the entire local snapshot. USE REMOTE replaces your local
+          bookmarks bar, Notes and synced settings with the remote snapshot. These actions do not merge individual changes.
+        </p>
+        <p>
+          UPLOAD explicitly overwrites the remote version with your local one. If you are unsure, use DIFF first. The extension creates a recovery point before
+          restoring and keeps the last three to roll back failed or interrupted writes. For large snapshots, the comparison shows a summary and offers downloads
+          of both originals. The summary may not show every difference.
+        </p>
+        <h2>Notes compression, encryption and token changes</h2>
+        <p>
+          On upload, only note bodies are compressed with gzip and then encrypted with AES-256-GCM. The key is derived from your Gist token using HKDF-SHA-256.
+          No second password is needed. Note titles, IDs and timestamps remain readable in <code>notes.items</code> in the Gist. Bookmarks, settings and
+          top-level timestamps are also plain text. Local notes and originals downloaded from DIFF are not encrypted.
+        </p>
+        <p>
+          Update all devices and Online to the current format first. Older plain-text Notes do not sync automatically and are not overwritten in the background.
+          After updating all clients, select UPLOAD in the extension to replace a fully validated legacy remote snapshot with the current encrypted format in
+          one step. Encryption does not remove plain text from earlier Gist revisions.
+        </p>
+        <p>
+          To change tokens for the same account, save the new token in an extension that still has the old one. Do not clear the old token first. The extension
+          decrypts the remote Notes with the old token, encrypts them again with the new one and verifies the result before switching. If migration fails or the
+          worker restarts, sync pauses. Save the same new token again to resume. You cannot switch connections or clear credentials until migration finishes.
+        </p>
+        <p>
+          Each token keeps its own session or remember setting during migration. You may need to enter it again after a session ends. A revoked token can still
+          decrypt data locally, but if you lose the token string, you cannot decrypt the old ciphertext. After migration, switch your other devices and Online
+          to the new token. Earlier encrypted revisions still require the token used at the time.
+        </p>
+        <h2>Disconnect and delete data</h2>
+        <p>
+          Empty the token field and select CLEAR to remove the saved token and disconnect. This does not delete your Chrome bookmarks, Notes or GitHub Gist. To
+          invalidate the token everywhere, revoke it in <a href="https://github.com/settings/tokens" rel="noreferrer">GitHub token settings</a>. Delete remote
+          data yourself on GitHub Gist. GitHub may retain earlier revisions under its own policies.
+        </p>
+        <h2>Data and bookmark safety</h2>
+        <p>
+          Anyone with the Gist link can read note titles, IDs, timestamps, bookmarks, settings, the language preference and old plain-text revisions, but the
+          link alone cannot decrypt current note bodies. A leaked token grants access and the ability to decrypt Notes. GitHub receives the token for
+          authentication, so this does not keep Notes secret from GitHub. Do not store passwords, private keys or long-lived credentials in synced notes.
+        </p>
+        <p>
+          Opening a <code>data:</code> bookmark may run embedded scripts and contact sites they specify. Online uses an isolated-origin launcher so the bookmark
+          cannot read your Firstlight token. The snapshot preserves <code>javascript:</code>, <code>file:</code>, <code>chrome:</code> and custom URLs in full,
+          but Firstlight does not run or open them directly.
+        </p>
+        <p>
+          <a href="./privacy.html?lang=en">Privacy Policy</a> ·
+          <a href="https://docs.github.com/en/rest/gists/gists" rel="noreferrer">GitHub Gist API and permissions</a>
+        </p>
+      </article>
+    </main>
   </body>
 </html>

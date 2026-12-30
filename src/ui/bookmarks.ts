@@ -1,10 +1,11 @@
+import type { Language } from "../shared/language";
 import type { BookmarkItem } from "../shared/model";
 import { parse } from "tldts";
 import { toUnicode } from "punycode/";
 
-export function getBookmarkTitle(item: BookmarkItem): string {
+export function getBookmarkTitle(item: BookmarkItem, language: Language = "en"): string {
   if (item.title.trim()) return item.title;
-  if (!item.url) return "UNTITLED";
+  if (!item.url) return language === "zh" ? "无标题" : "UNTITLED";
   try {
     const hostname = new URL(item.url).hostname.replace(/\.$/, "");
     if (!hostname) return item.url;
@@ -26,18 +27,18 @@ export interface BookmarkIndexEntry extends SearchResult {
   searchable: string;
 }
 
-export function createBookmarkIndex(nodes: BookmarkItem[]): BookmarkIndexEntry[] {
+export function createBookmarkIndex(nodes: BookmarkItem[], language: Language = "en"): BookmarkIndexEntry[] {
   const entries: BookmarkIndexEntry[] = [];
   const walk = (items: BookmarkItem[], path: string) => {
     for (const item of items) {
       if (item.url !== undefined) {
         entries.push({
           item: item as SearchResult["item"],
-          path: path || "Bookmarks bar",
-          searchable: `${getBookmarkTitle(item)}\n${item.url}\n${path}`.toLocaleLowerCase()
+          path: path || (language === "zh" ? "书签栏" : "Bookmarks bar"),
+          searchable: `${getBookmarkTitle(item, language)}\n${item.url}\n${path}`.toLocaleLowerCase()
         });
       } else {
-        const title = getBookmarkTitle(item);
+        const title = getBookmarkTitle(item, language);
         walk(item.children ?? [], path ? `${path} / ${title}` : title);
       }
     }
@@ -67,8 +68,8 @@ export function countBookmarkUrls(nodes: BookmarkItem[]): number {
   return count;
 }
 
-export function searchBookmarks(nodes: BookmarkItem[], query: string): SearchResult[] {
-  return searchBookmarkIndex(createBookmarkIndex(nodes), query).results;
+export function searchBookmarks(nodes: BookmarkItem[], query: string, language: Language = "en"): SearchResult[] {
+  return searchBookmarkIndex(createBookmarkIndex(nodes, language), query).results;
 }
 
 export function faviconUrl(url: string): string | undefined {

@@ -1,6 +1,7 @@
 import { GIST_DESCRIPTION, MAX_SNAPSHOT_BYTES, SNAPSHOT_FILE_NAME, type Snapshot } from "./model";
 import { parseSnapshotWithDiagnostics, snapshotHash, validateSnapshot, type SettingsRepair } from "./snapshot";
 import { decodeGistSnapshot, encodeGistSnapshot, NotesDecryptionError, UnsupportedNotesFormatError } from "./notesEnvelope";
+import { isLanguageSetting, LANGUAGE_FILE, type LanguageSetting } from "./language";
 
 interface GistFile {
   filename?: string;
@@ -19,7 +20,19 @@ interface GistResponse {
   owner?: { id: number };
 }
 
+function readLanguage(gist: GistResponse): LanguageSetting | undefined {
+  const file = gist.files[LANGUAGE_FILE];
+  if (!file || file.truncated || !file.content || file.content.length > 512) return;
+  try {
+    const setting: unknown = JSON.parse(file.content);
+    if (isLanguageSetting(setting)) return { preference: setting.preference, updatedAt: setting.updatedAt };
+  } catch {
+    // A malformed optional preference must not block access to the snapshot.
+  }
+}
+
 export interface RemoteSnapshot {
+  language?: LanguageSetting;
   gistId: string;
   htmlUrl: string;
   updatedAt: string;
@@ -285,6 +298,27 @@ export class GistClient {
     return this.decodeRemote(gist, this.token, false, onVerifiedFile);
   }
 
+  /** Explicit user action only. A stale Online tab must never PATCH firstlight.json. */
+  async saveLanguage(gistId: string, setting: LanguageSetting): Promise<void> {
+    if (!isLanguageSetting(setting)) throw new GitHubError("Invalid language setting");
+    const gist = await this.getSecretGist(gistId);
+    if (gist.id !== gistId || gist.description !== GIST_DESCRIPTION || !Object.hasOwn(gist.files, SNAPSHOT_FILE_NAME)) {
+      throw new GitHubError("Not a Firstlight Gist");
+    }
+    const existing = readLanguage(gist);
+    if (gist.files[LANGUAGE_FILE] && !existing) throw new GitHubError("Invalid language setting");
+    if (existing && existing.updatedAt > setting.updatedAt) throw new GitHubError("Language sync was not confirmed");
+    await this.decodeRemote(gist, this.token);
+    const content = JSON.stringify({ preference: setting.preference, updatedAt: setting.updatedAt });
+    await this.request(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ files: { [LANGUAGE_FILE]: { content } } })
+    });
+    const verified = readLanguage(await this.getSecretGist(gistId));
+    if (verified?.preference !== setting.preference || verified.updatedAt !== setting.updatedAt) throw new GitHubError("Language sync was not confirmed");
+  }
+
   /** Only a user-requested upload may use this path to replace a validated plaintext snapshot. */
   async readForEncryptionUpgrade(gistId: string): Promise<RemoteSnapshot> {
     const gist = await this.getSecretGist(gistId);
@@ -316,6 +350,7 @@ export class GistClient {
       gistId: gist.id,
       htmlUrl: gist.html_url,
       updatedAt: gist.updated_at,
+      language: readLanguage(gist),
       ...decoded
     };
     onVerifiedFile?.(content);
@@ -341,8 +376,8 @@ export class GistClient {
     return this.update(gistId, remote.snapshot, remote);
   }
 
-  async create(snapshot: Snapshot): Promise<RemoteSnapshot> {
-    return this.write(undefined, snapshot);
+  async create(snapshot: Snapshot, language?: LanguageSetting): Promise<RemoteSnapshot> {
+    return this.write(undefined, snapshot, language);
   }
 
   async update(gistId: string, snapshot: Snapshot, readForThisOperation?: RemoteSnapshot): Promise<RemoteSnapshot> {
@@ -362,7 +397,7 @@ export class GistClient {
     return undefined;
   }
 
-  private async write(gistId: string | undefined, snapshot: Snapshot): Promise<RemoteSnapshot> {
+  private async write(gistId: string | undefined, snapshot: Snapshot, language?: LanguageSetting): Promise<RemoteSnapshot> {
     const canonical = validateSnapshot(snapshot);
     const content = await encodeGistSnapshot(canonical, this.token, this.signal).catch((error: unknown) => {
       this.checkAbort();
@@ -377,7 +412,11 @@ export class GistClient {
       description: GIST_DESCRIPTION,
       files: { [SNAPSHOT_FILE_NAME]: { content } }
     };
-    if (!gistId) body.public = false;
+    if (!gistId) {
+      body.public = false;
+      if (isLanguageSetting(language))
+        body.files[LANGUAGE_FILE] = { content: JSON.stringify({ preference: language.preference, updatedAt: language.updatedAt }) };
+    }
     let gist: GistResponse;
     try {
       gist = parseGist(

@@ -1,5 +1,7 @@
+import type { Language } from "../shared/language";
 import type { DiffPayload, Snapshot } from "../shared/model";
 import { prettySnapshot, serializeSnapshot } from "../shared/snapshot";
+import { localizeMessage } from "./messageTranslations";
 
 const MAX_DIFF_CHARACTERS = 250_000;
 const MAX_DIFF_ITEMS = 2_500;
@@ -22,7 +24,7 @@ function metrics(snapshot: Snapshot) {
   return { bookmarks, folders, notes: snapshot.notes.length, characters };
 }
 
-export async function prepareDiffDocuments(diff: DiffPayload): Promise<{ left: string; right: string; summarized: boolean }> {
+export async function prepareDiffDocuments(diff: DiffPayload, language: Language = "en"): Promise<{ left: string; right: string; summarized: boolean }> {
   const left = metrics(diff.left);
   const right = metrics(diff.right);
   const summarized = [left, right].some((item) => item.characters > MAX_DIFF_CHARACTERS || item.bookmarks + item.folders + item.notes > MAX_DIFF_ITEMS);
@@ -30,7 +32,7 @@ export async function prepareDiffDocuments(diff: DiffPayload): Promise<{ left: s
     const summary = (snapshot: Snapshot, hash: string, stats: ReturnType<typeof metrics>) =>
       JSON.stringify(
         {
-          preview: "Large snapshot: summary only. Download both originals to review all content before choosing.",
+          preview: localizeMessage(language, "Large snapshot: summary only. Download both originals to review all content before choosing."),
           sha256: hash,
           ...stats,
           config: snapshot.config

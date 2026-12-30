@@ -1,4 +1,5 @@
 import { decodeGistSnapshot } from "../shared/notesEnvelope";
+import { isLanguageSetting, type LanguageSetting } from "../shared/language";
 
 export const CACHE_KEY = "firstlight.online.cache.v1";
 const BACKOFF_KEY = "firstlight.online.backoff.v1";
@@ -7,6 +8,7 @@ export const ONLINE_RETRY_DELAY_MS = 60 * 1000;
 
 // Store only the verified file, never the API response, token or decrypted Notes.
 export interface CachedFile {
+  language?: LanguageSetting;
   gistId: string;
   gistUrl: string;
   remoteUpdatedAt: string;
@@ -30,6 +32,7 @@ export async function readOnlineCache(token: string, remember: boolean, signal?:
     if (!Number.isFinite(fetchedAt)) return;
     if (file === null) return { fetchedAt, file };
     if (typeof file.gistId !== "string" || !file.gistId || !Number.isFinite(Date.parse(file.remoteUpdatedAt)) || typeof file.content !== "string") return;
+    if (!isLanguageSetting(file.language)) delete file.language;
     const url = new URL(file.gistUrl);
     if (url.origin !== "https://gist.github.com" || url.username || url.password) return;
     // Authentication also binds the cache to the current token, even for zero Notes.

@@ -56,6 +56,7 @@ import { Clock } from "./Clock";
 import type { NotesAppHandle } from "./notes/NotesApp";
 import { UI_ERROR_EVENT } from "./uiErrors";
 import { LoadingDiff } from "./LoadingDiff";
+import { I18nContext, useI18n, useInterfaceLanguage, type SaveLanguage } from "./i18n";
 
 const DynamicBackground = lazy(() => import("./DynamicBackground").then((module) => ({ default: module.DynamicBackground })));
 // Avoid a second lazy import and Suspense delay on the Silk homepage.
@@ -76,6 +77,7 @@ interface Props {
   onSaveSettings?: (settings: SyncedSettings) => void;
   onSaveToken?: (token: string, rememberToken: boolean) => void;
   onRefresh?: () => void;
+  onSaveLanguage?: SaveLanguage;
   onUpload?: () => void;
   onImportBookmarks?: () => void;
   onCompareRemote?: () => void;
@@ -166,18 +168,26 @@ function OptionPicker({ value, options, suffix, label, onChange }: OptionPickerP
 }
 
 function ClockPicker({ value, label, onChange }: { value: ClockPosition; label: string; onChange: (value: ClockPosition) => void }) {
-  return <Picker value={value} options={POSITION_OPTIONS} menuClass="clock-menu" label={label} onChange={onChange} />;
+  return <Picker value={value} options={usePositionOptions()} menuClass="clock-menu" label={label} onChange={onChange} />;
 }
 
-const POSITION_OPTIONS = (["hidden", "left", "center", "right"] as const).map((value) => ({ value, label: value === "hidden" ? "HIDE" : value.toUpperCase() }));
+function usePositionOptions() {
+  const { t } = useI18n();
+  return [
+    { value: "hidden", label: t("HIDE", "隐藏") },
+    { value: "left", label: t("LEFT", "靠左") },
+    { value: "center", label: t("CENTER", "居中") },
+    { value: "right", label: t("RIGHT", "靠右") }
+  ] as const;
+}
 
 function DynamicEffectPicker({ value, onChange }: { value: DynamicEffect; onChange: (value: DynamicEffect) => void }) {
+  const { effect } = useI18n();
   return (
     <Picker
       value={value}
       options={DYNAMIC_EFFECT_DEFINITIONS.map((effect) => ({ value: effect.id, label: effect.label, disabled: !effect.implemented }))}
-      label="动态背景动效"
-      lang="zh-CN"
+      label={effect("动态背景动效")}
       menuClass="effect-menu"
       onChange={onChange}
     />
@@ -247,6 +257,7 @@ function DynamicEffectColorField({ value, spec, onChange }: { value: string; spe
 }
 
 function DynamicEffectToggleField({ value, spec, onChange }: { value: boolean; spec: ToggleParameterDefinition; onChange: (value: boolean) => void }) {
+  const { effect } = useI18n();
   return (
     <div className="setting-line">
       <label className="parameter-copy">
@@ -255,10 +266,10 @@ function DynamicEffectToggleField({ value, spec, onChange }: { value: boolean; s
       </label>
       <div className="segmented visibility-toggle" role="group" aria-label={spec.label}>
         <button aria-pressed={value} className={value ? "selected" : ""} onClick={() => onChange(true)}>
-          开
+          {effect("开")}
         </button>
         <button aria-pressed={!value} className={!value ? "selected" : ""} onClick={() => onChange(false)}>
-          关
+          {effect("关")}
         </button>
       </div>
     </div>
@@ -266,6 +277,7 @@ function DynamicEffectToggleField({ value, spec, onChange }: { value: boolean; s
 }
 
 function DynamicEffectSelectField({ value, spec, onChange }: { value: string; spec: SelectParameterDefinition; onChange: (value: string) => void }) {
+  const { effect } = useI18n();
   return (
     <div className="setting-line">
       <label className="parameter-copy">
@@ -280,7 +292,7 @@ function DynamicEffectSelectField({ value, spec, onChange }: { value: string; sp
             className={option.value === value ? "selected" : ""}
             onClick={() => onChange(option.value)}
           >
-            {option.label}
+            {effect(option.label)}
           </button>
         ))}
       </div>
@@ -297,6 +309,7 @@ function DynamicEffectParameterRows({
   values: DynamicEffectParameters;
   onChange: (next: DynamicEffectParameters) => void;
 }) {
+  const { effect } = useI18n();
   const validateColor = (definition: ColorParameterDefinition) => {
     const value = values[definition.key];
     return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? value : definition.defaultValue;
@@ -318,8 +331,9 @@ function DynamicEffectParameterRows({
 
   return (
     <>
-      {definitions.map((definition) => {
-        if (definition.hidden) return null;
+      {definitions.map((source) => {
+        if (source.hidden) return null;
+        const definition = { ...source, label: effect(source.label), hint: source.hint && effect(source.hint) };
         switch (definition.kind) {
           case DYNAMIC_EFFECT_PARAMETER_LABELS.range: {
             const spec = definition as RangeParameterDefinition;
@@ -497,15 +511,17 @@ function baselineDynamicBackground(from: Background, effect: DynamicEffect, prof
 }
 
 function SearchTextPicker({ value, onChange }: { value: ClockPosition; onChange: (value: ClockPosition) => void }) {
-  return <Picker value={value} options={POSITION_OPTIONS} label="Search text position" menuClass="clock-menu" onChange={onChange} />;
+  const { t } = useI18n();
+  return <Picker value={value} options={usePositionOptions()} label={t("Search text position", "搜索文字位置")} menuClass="clock-menu" onChange={onChange} />;
 }
 
 function AlignmentPicker({ value, onChange }: { value: BookmarkAlignment; onChange: (value: BookmarkAlignment) => void }) {
+  const { t } = useI18n();
   return (
     <Picker
       value={value}
-      options={(["left", "center", "right"] as const).map((value) => ({ value, label: value.toUpperCase() }))}
-      label="Bookmark alignment"
+      options={usePositionOptions().filter((option) => option.value !== "hidden")}
+      label={t("Bookmark alignment", "书签对齐方式")}
       menuClass="alignment-menu"
       onChange={onChange}
     />
@@ -513,13 +529,14 @@ function AlignmentPicker({ value, onChange }: { value: BookmarkAlignment; onChan
 }
 
 function VisibilityToggle({ visible, label, onChange }: { visible: boolean; label: string; onChange: (visible: boolean) => void }) {
+  const { t } = useI18n();
   return (
     <div className="segmented visibility-toggle" role="group" aria-label={label}>
       <button aria-pressed={visible} className={visible ? "selected" : ""} onClick={() => onChange(true)}>
-        SHOW
+        {t("SHOW", "显示")}
       </button>
       <button aria-pressed={!visible} className={!visible ? "selected" : ""} onClick={() => onChange(false)}>
-        HIDE
+        {t("HIDE", "隐藏")}
       </button>
     </div>
   );
@@ -557,6 +574,18 @@ function trapTabKey(event: ReactKeyboardEvent<HTMLElement>): void {
 }
 
 export function AppShell(props: Props) {
+  const { state } = props;
+  const languageControls = useInterfaceLanguage(state.language, state.tokenConfigured ? state.sync.gistId : undefined, props.onSaveLanguage);
+  return (
+    <I18nContext.Provider value={languageControls.context}>
+      <ShellContent {...props} languageControls={languageControls} />
+    </I18nContext.Provider>
+  );
+}
+
+function ShellContent(props: Props & { languageControls: ReturnType<typeof useInterfaceLanguage> }) {
+  const { language, t, message, effect } = useI18n();
+  const { preference, choose, status: languageStatus } = props.languageControls;
   const { state, onCloseDiff } = props;
   const reducedMotion = useReducedMotion();
   const [query, setQuery] = useState("");
@@ -578,7 +607,7 @@ export function AppShell(props: Props) {
   const settingsTriggerRef = useRef<HTMLButtonElement>(null);
   const settingsDrawerRef = useRef<HTMLElement>(null);
   const [contentBounds, setContentBounds] = useState<{ left: number; width: number }>();
-  const bookmarkIndex = useMemo(() => createBookmarkIndex(state.bookmarks), [state.bookmarks]);
+  const bookmarkIndex = useMemo(() => createBookmarkIndex(state.bookmarks, language), [state.bookmarks, language]);
   const deferredQuery = useDeferredValue(query);
   const { results, truncated } = useMemo(() => searchBookmarkIndex(bookmarkIndex, deferredQuery), [bookmarkIndex, deferredQuery]);
   const readonly = state.target === "online";
@@ -859,13 +888,13 @@ export function AppShell(props: Props) {
           }}
           aria-expanded={noteOpen}
           aria-controls="notes-app"
-          aria-label="Open note panel"
+          aria-label={t("Open note panel", "打开笔记面板")}
         >
           <Notebook className="note-icon" size={20} strokeWidth={1.8} aria-hidden="true" />
         </button>
-        {hasNotification && (
+        {notificationMessage && (
           <span className="sync-toast" role="status">
-            {notificationMessage}
+            {message(notificationMessage)}
           </span>
         )}
       </div>
@@ -909,8 +938,8 @@ export function AppShell(props: Props) {
                   setSearchResultsOpen(Boolean(event.target.value));
                   setOpenFolder(null);
                 }}
-                placeholder={state.settings.features.searchText === "hidden" ? "" : "SEARCH BOOKMARKS"}
-                aria-label="Search bookmarks"
+                placeholder={state.settings.features.searchText === "hidden" ? "" : t("SEARCH BOOKMARKS", "搜索书签")}
+                aria-label={t("Search bookmarks", "搜索书签")}
                 autoComplete="off"
               />
               {query && (
@@ -919,7 +948,7 @@ export function AppShell(props: Props) {
                     setQuery("");
                     setSearchResultsOpen(false);
                   }}
-                  aria-label="Clear search"
+                  aria-label={t("Clear search", "清空搜索")}
                 >
                   ×
                 </button>
@@ -938,7 +967,7 @@ export function AppShell(props: Props) {
             {results.length ? (
               <>
                 {results.map((result, index) => {
-                  const title = getBookmarkTitle(result.item);
+                  const title = getBookmarkTitle(result.item, language);
                   return (
                     <button
                       key={`${result.path}-${result.item.title}-${index}`}
@@ -954,11 +983,11 @@ export function AppShell(props: Props) {
                 })}
               </>
             ) : (
-              <div className="empty">NO RESULTS</div>
+              <div className="empty">{t("NO RESULTS", "没有匹配的书签")}</div>
             )}
             {truncated && (
               <div className="empty" role="status">
-                FIRST 80 MATCHES — REFINE YOUR SEARCH
+                {t("FIRST 80 MATCHES — REFINE YOUR SEARCH", "仅显示前 80 条结果，请缩小搜索范围")}
               </div>
             )}
           </div>
@@ -973,7 +1002,11 @@ export function AppShell(props: Props) {
             columnGap={gridFit.gap}
             minimumRows={state.settings.layout.rows}
             rowHeight={Math.max(34, state.settings.foreground.fontSize + 22) + 1}
-            empty={<div className="empty table-empty">{readonly && state.sync.phase !== "synced" ? state.sync.message : "BOOKMARK BAR IS EMPTY"}</div>}
+            empty={
+              <div className="empty table-empty">
+                {readonly && state.sync.phase !== "synced" ? message(state.sync.message) : t("BOOKMARK BAR IS EMPTY", "书签栏为空")}
+              </div>
+            }
             renderItem={(item, index) => {
               const folder = item.children !== undefined;
               const active = openFolder === item;
@@ -986,7 +1019,7 @@ export function AppShell(props: Props) {
                     onClick={() => (folder ? setOpenFolder(active ? null : item) : open(item))}
                   >
                     <span className="cell-content">
-                      <span className="cell-name">{getBookmarkTitle(item)}</span>
+                      <span className="cell-name">{getBookmarkTitle(item, language)}</span>
                       {state.settings.features.bookmarkDetails && (
                         <span className={`cell-kind ${folder ? "cell-count" : "cell-link"}`}>{folder ? countUrls(item.children ?? []) : "↗"}</span>
                       )}
@@ -1016,7 +1049,7 @@ export function AppShell(props: Props) {
           event.stopPropagation();
           setSettingsOpen(true);
         }}
-        aria-label="Open settings"
+        aria-label={t("Open settings", "打开设置")}
         aria-haspopup="dialog"
         aria-expanded={settingsOpen}
         aria-controls="settings-drawer"
@@ -1043,44 +1076,82 @@ export function AppShell(props: Props) {
                 <img src="./firstlight-mark.png" alt="" />
                 FIRSTLIGHT
               </span>
-              <button className="drawer-close icon-button" aria-label="Close settings" onClick={closeSettings}>
+              <button className="drawer-close icon-button" aria-label={t("Close settings", "关闭设置")} onClick={closeSettings}>
                 <X size={18} />
               </button>
             </header>
             <div className="drawer-content" inert={props.localEditsBlocked}>
+              <section className="settings-section language-settings">
+                <div className="setting-line">
+                  <label>
+                    {t("Language", "语言")}
+                    {languageStatus === "saving" && (
+                      <small className="language-saving" role="status">
+                        {t("Syncing…", "同步中…")}
+                      </small>
+                    )}
+                  </label>
+                  <div className="segmented" role="group" aria-label={t("Language", "语言")}>
+                    {(["auto", "zh", "en"] as const).map((value) => (
+                      <button
+                        key={value}
+                        type="button"
+                        lang={value === "auto" ? undefined : value === "zh" ? "zh-CN" : "en"}
+                        aria-pressed={preference === value}
+                        className={preference === value ? "selected" : ""}
+                        onClick={() => choose(value)}
+                      >
+                        {value === "auto" ? t("AUTO", "自动") : value === "zh" ? "中文" : "English"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {(languageStatus === "storage" || languageStatus === "failed") && (
+                  <p className="settings-help" role="status">
+                    {languageStatus === "storage"
+                      ? t("Could not save language on this device.", "无法在本机保存语言设置。")
+                      : t("Language sync failed. Select it again to retry.", "语言同步失败，请再点一次重试。")}
+                  </p>
+                )}
+              </section>
               <section className="settings-section">
                 <div className="section-title">
-                  <span>BOOKMARKS</span>
+                  <span>{t("BOOKMARKS", "书签")}</span>
                   {!readonly && (
                     <button disabled={busy} onClick={props.onOpenBookmarkManager}>
-                      OPEN MANAGER ↗
+                      {t("OPEN MANAGER ↗", "管理书签 ↗")}
                     </button>
                   )}
                 </div>
                 <div className="setting-line">
-                  <label>Open target</label>
-                  <div className="segmented" role="group" aria-label="Open target">
+                  <label>{t("Open target", "打开方式")}</label>
+                  <div className="segmented" role="group" aria-label={t("Open target", "打开方式")}>
                     <button
                       aria-pressed={state.settings.openTarget === "new-tab"}
                       className={state.settings.openTarget === "new-tab" ? "selected" : ""}
                       onClick={() => updateSettings({ ...state.settings, openTarget: "new-tab" })}
                     >
-                      NEW TAB
+                      {t("NEW TAB", "新标签页")}
                     </button>
                     <button
                       aria-pressed={state.settings.openTarget === "current-tab"}
                       className={state.settings.openTarget === "current-tab" ? "selected" : ""}
                       onClick={() => updateSettings({ ...state.settings, openTarget: "current-tab" })}
                     >
-                      CURRENT
+                      {t("CURRENT", "当前页")}
                     </button>
                   </div>
                 </div>
                 {!readonly && (
                   <div className="setting-line">
-                    <label>Chrome import</label>
-                    <button aria-label="Import Chrome bookmarks" className="inline-action" disabled={busy} onClick={props.onImportBookmarks}>
-                      IMPORT
+                    <label>{t("Chrome import", "导入 Chrome 书签")}</label>
+                    <button
+                      aria-label={t("Import Chrome bookmarks", "导入 Chrome 书签")}
+                      className="inline-action"
+                      disabled={busy}
+                      onClick={props.onImportBookmarks}
+                    >
+                      {t("IMPORT", "导入")}
                     </button>
                   </div>
                 )}
@@ -1088,24 +1159,24 @@ export function AppShell(props: Props) {
 
               <section className="settings-section">
                 <div className="section-title">
-                  <span>BACKGROUND</span>
+                  <span>{t("BACKGROUND", "背景")}</span>
                 </div>
                 <div className="setting-line">
-                  <label>Mode</label>
-                  <div className="segmented" role="group" aria-label="Background mode">
+                  <label>{t("Mode", "模式")}</label>
+                  <div className="segmented" role="group" aria-label={t("Background mode", "背景模式")}>
                     <button
                       aria-pressed={state.settings.background.type === "solid"}
                       className={state.settings.background.type === "solid" ? "selected" : ""}
                       onClick={() => setBackground({ type: "solid", color: modeColorSettings.from })}
                     >
-                      SOLID
+                      {t("SOLID", "纯色")}
                     </button>
                     <button
                       aria-pressed={state.settings.background.type === "gradient"}
                       className={state.settings.background.type === "gradient" ? "selected" : ""}
                       onClick={() => setBackground({ type: "gradient", ...modeColorSettings })}
                     >
-                      GRADIENT
+                      {t("GRADIENT", "渐变")}
                     </button>
                     <button
                       aria-pressed={state.settings.background.type === "dynamic"}
@@ -1120,15 +1191,15 @@ export function AppShell(props: Props) {
                         )
                       }
                     >
-                      DYNAMIC
+                      {t("DYNAMIC", "动态")}
                     </button>
                   </div>
                 </div>
                 {state.settings.background.type === "solid" ? (
                   <div className="setting-line">
-                    <label>Color</label>
+                    <label>{t("Color", "颜色")}</label>
                     <input
-                      aria-label="Background color"
+                      aria-label={t("Background color", "背景颜色")}
                       className="color-input"
                       type="color"
                       value={state.settings.background.color}
@@ -1140,11 +1211,11 @@ export function AppShell(props: Props) {
                     const dynamicBackground = activeBackground;
                     const effectDefinition = getDynamicEffectDefinition(dynamicBackground.effect);
                     const parameters = normalizeDynamicParameters(dynamicBackground.effect, dynamicBackground.parameters);
-                    const speedLabel = effectDefinition.speed.label ?? "动画速度";
+                    const speedLabel = effect(effectDefinition.speed.label ?? "动画速度");
                     return (
-                      <div lang="zh-CN">
+                      <div>
                         <div className="setting-line">
-                          <label>动效</label>
+                          <label>{effect("动效")}</label>
                           <DynamicEffectPicker
                             value={dynamicBackground.effect}
                             onChange={(effect) => setBackground(baselineDynamicBackground(dynamicBackground, effect, state.settings.dynamicEffectProfiles))}
@@ -1153,11 +1224,11 @@ export function AppShell(props: Props) {
                         {dynamicBackground.effect === "snow" || dynamicBackground.effect === "silk" ? (
                           <div className="setting-line">
                             <label className="parameter-copy">
-                              <span>{dynamicBackground.effect === "snow" ? "雪花颜色" : "流光颜色"}</span>
-                              <small>{dynamicBackground.effect === "snow" ? "控制所有雪花使用的颜色" : "控制整片丝绸流光使用的主色"}</small>
+                              <span>{effect(dynamicBackground.effect === "snow" ? "雪花颜色" : "流光颜色")}</span>
+                              <small>{effect(dynamicBackground.effect === "snow" ? "控制所有雪花使用的颜色" : "控制整片丝绸流光使用的主色")}</small>
                             </label>
                             <input
-                              aria-label={dynamicBackground.effect === "snow" ? "雪花颜色" : "流光颜色"}
+                              aria-label={effect(dynamicBackground.effect === "snow" ? "雪花颜色" : "流光颜色")}
                               className="color-input"
                               type="color"
                               value={dynamicBackground.from}
@@ -1174,18 +1245,18 @@ export function AppShell(props: Props) {
                           dynamicBackgroundHasColorControls(dynamicBackground) && (
                             <div className="setting-line">
                               <label className="parameter-copy">
-                                <span>动效颜色</span>
-                                <small>{dynamicColorHint(dynamicBackground.effect)}</small>
+                                <span>{effect("动效颜色")}</span>
+                                <small>{effect(dynamicColorHint(dynamicBackground.effect))}</small>
                               </label>
-                              <div className="color-pair" role="group" aria-label="动效颜色">
+                              <div className="color-pair" role="group" aria-label={effect("动效颜色")}>
                                 <input
-                                  aria-label="第一种动效颜色"
+                                  aria-label={effect("第一种动效颜色")}
                                   type="color"
                                   value={dynamicBackground.from}
                                   onChange={(event) => setBackground({ ...dynamicBackground, from: event.target.value })}
                                 />
                                 <input
-                                  aria-label="第二种动效颜色"
+                                  aria-label={effect("第二种动效颜色")}
                                   type="color"
                                   value={dynamicBackground.to}
                                   onChange={(event) => setBackground({ ...dynamicBackground, to: event.target.value })}
@@ -1198,13 +1269,13 @@ export function AppShell(props: Props) {
                           <div className="setting-line angle-line size-line">
                             <label>
                               <span className="parameter-copy">
-                                <span>流动方向</span>
-                                <small>旋转整个颜色场的运动方向</small>
+                                <span>{effect("流动方向")}</span>
+                                <small>{effect("旋转整个颜色场的运动方向")}</small>
                               </span>
                               <b>{dynamicBackground.angle}°</b>
                             </label>
                             <input
-                              aria-label="动效流动方向"
+                              aria-label={effect("动效流动方向")}
                               type="range"
                               min="0"
                               max="360"
@@ -1217,7 +1288,7 @@ export function AppShell(props: Props) {
                           <label>
                             <span className="parameter-copy">
                               <span>{speedLabel}</span>
-                              {effectDefinition.speed.hint && <small>{effectDefinition.speed.hint}</small>}
+                              {effectDefinition.speed.hint && <small>{effect(effectDefinition.speed.hint)}</small>}
                             </span>
                             <b>{dynamicBackground.speed}</b>
                           </label>
@@ -1242,16 +1313,16 @@ export function AppShell(props: Props) {
                 ) : (
                   <div>
                     <div className="setting-line">
-                      <label>Colors</label>
-                      <div className="color-pair" role="group" aria-label="Gradient colors">
+                      <label>{t("Colors", "颜色")}</label>
+                      <div className="color-pair" role="group" aria-label={t("Gradient colors", "渐变颜色")}>
                         <input
-                          aria-label="Gradient start color"
+                          aria-label={t("Gradient start color", "渐变起始色")}
                           type="color"
                           value={modeColorSettings.from}
                           onChange={(event) => updateGradientBackground({ from: event.target.value })}
                         />
                         <input
-                          aria-label="Gradient end color"
+                          aria-label={t("Gradient end color", "渐变结束色")}
                           type="color"
                           value={modeColorSettings.to}
                           onChange={(event) => updateGradientBackground({ to: event.target.value })}
@@ -1260,10 +1331,10 @@ export function AppShell(props: Props) {
                     </div>
                     <div className="setting-line angle-line">
                       <label>
-                        Angle <b>{modeColorSettings.angle}°</b>
+                        {t("Angle", "角度")} <b>{modeColorSettings.angle}°</b>
                       </label>
                       <input
-                        aria-label="Gradient angle"
+                        aria-label={t("Gradient angle", "渐变角度")}
                         type="range"
                         min="0"
                         max="360"
@@ -1277,31 +1348,31 @@ export function AppShell(props: Props) {
 
               <section className="settings-section">
                 <div className="section-title">
-                  <span>FOREGROUND</span>
+                  <span>{t("FOREGROUND", "前景")}</span>
                 </div>
                 <div className="setting-line">
-                  <label>Theme</label>
-                  <div className="segmented" role="group" aria-label="Interface theme">
+                  <label>{t("Theme", "主题")}</label>
+                  <div className="segmented" role="group" aria-label={t("Interface theme", "界面主题")}>
                     <button
                       aria-pressed={state.settings.features.themeMode === "dark"}
                       className={state.settings.features.themeMode === "dark" ? "selected" : ""}
                       onClick={() => updateSettings({ ...state.settings, features: { ...state.settings.features, themeMode: "dark" } })}
                     >
-                      DARK
+                      {t("DARK", "深色")}
                     </button>
                     <button
                       aria-pressed={state.settings.features.themeMode === "light"}
                       className={state.settings.features.themeMode === "light" ? "selected" : ""}
                       onClick={() => updateSettings({ ...state.settings, features: { ...state.settings.features, themeMode: "light" } })}
                     >
-                      LIGHT
+                      {t("LIGHT", "浅色")}
                     </button>
                   </div>
                 </div>
                 <div className="setting-line">
-                  <label>Text color</label>
+                  <label>{t("Text color", "文字颜色")}</label>
                   <input
-                    aria-label="Text color"
+                    aria-label={t("Text color", "文字颜色")}
                     className="color-input"
                     type="color"
                     value={state.settings.foreground.color}
@@ -1309,9 +1380,9 @@ export function AppShell(props: Props) {
                   />
                 </div>
                 <div className="setting-line">
-                  <label>Theme color</label>
+                  <label>{t("Theme color", "主题色")}</label>
                   <input
-                    aria-label="Theme color"
+                    aria-label={t("Theme color", "主题色")}
                     className="color-input"
                     type="color"
                     value={state.settings.features.themeColor}
@@ -1320,10 +1391,10 @@ export function AppShell(props: Props) {
                 </div>
                 <div className="setting-line size-line">
                   <label>
-                    Text size <b>{state.settings.foreground.fontSize}px</b>
+                    {t("Text size", "字号")} <b>{state.settings.foreground.fontSize}px</b>
                   </label>
                   <input
-                    aria-label="Text size"
+                    aria-label={t("Text size", "字号")}
                     type="range"
                     min="12"
                     max="24"
@@ -1335,17 +1406,17 @@ export function AppShell(props: Props) {
                   />
                 </div>
                 <div className="setting-line">
-                  <label>Clock</label>
+                  <label>{t("Clock", "时钟")}</label>
                   <ClockPicker
-                    label="Clock position"
+                    label={t("Clock position", "时钟位置")}
                     value={state.settings.clockPosition}
                     onChange={(clockPosition) => updateSettings({ ...state.settings, clockPosition })}
                   />
                 </div>
                 <div className="setting-line">
-                  <label>Clock seconds</label>
+                  <label>{t("Clock seconds", "显示秒数")}</label>
                   <VisibilityToggle
-                    label="Clock seconds"
+                    label={t("Clock seconds", "显示秒数")}
                     visible={state.settings.features.clockSeconds}
                     onChange={(clockSeconds) => updateSettings({ ...state.settings, features: { ...state.settings.features, clockSeconds } })}
                   />
@@ -1354,76 +1425,76 @@ export function AppShell(props: Props) {
 
               <section className="settings-section">
                 <div className="section-title">
-                  <span>HOME GRID</span>
+                  <span>{t("HOME GRID", "主页布局")}</span>
                   <i>
                     {state.settings.layout.rows} × {state.settings.layout.columns}
                   </i>
                 </div>
                 <div className="setting-line">
-                  <label>Rows</label>
+                  <label>{t("Rows", "行数")}</label>
                   <OptionPicker
-                    label="Home grid rows"
+                    label={t("Home grid rows", "主页行数")}
                     value={state.settings.layout.rows}
                     options={[1, 2, 3, 4, 5, 6, 7, 8]}
-                    suffix="ROWS"
+                    suffix={t("ROWS", "行")}
                     onChange={(rows) => updateSettings({ ...state.settings, layout: { ...state.settings.layout, rows } })}
                   />
                 </div>
                 <div className="setting-line">
-                  <label>Columns</label>
+                  <label>{t("Columns", "列数")}</label>
                   <OptionPicker
-                    label="Home grid columns"
+                    label={t("Home grid columns", "主页列数")}
                     value={state.settings.layout.columns}
                     options={[2, 3, 4, 5, 6, 7, 8]}
-                    suffix="COLS"
+                    suffix={t("COLS", "列")}
                     onChange={(columns) => updateSettings({ ...state.settings, layout: { ...state.settings.layout, columns } })}
                   />
                 </div>
                 <div className="setting-line">
-                  <label>Bookmark alignment</label>
+                  <label>{t("Bookmark alignment", "书签对齐方式")}</label>
                   <AlignmentPicker
                     value={state.settings.layout.bookmarkAlignment}
                     onChange={(bookmarkAlignment) => updateSettings({ ...state.settings, layout: { ...state.settings.layout, bookmarkAlignment } })}
                   />
                 </div>
                 <div className="setting-line">
-                  <label>Bookmark details</label>
+                  <label>{t("Bookmark details", "书签详情")}</label>
                   <VisibilityToggle
-                    label="Bookmark details"
+                    label={t("Bookmark details", "书签详情")}
                     visible={state.settings.features.bookmarkDetails}
                     onChange={(bookmarkDetails) => updateSettings({ ...state.settings, features: { ...state.settings.features, bookmarkDetails } })}
                   />
                 </div>
                 <div className="setting-line">
-                  <label>Hover highlight</label>
-                  <div className="segmented" role="group" aria-label="Hover highlight">
+                  <label>{t("Hover highlight", "悬停高亮")}</label>
+                  <div className="segmented" role="group" aria-label={t("Hover highlight", "悬停高亮")}>
                     <button
                       aria-pressed={state.settings.features.hoverStyle === "underline"}
                       className={state.settings.features.hoverStyle === "underline" ? "selected" : ""}
                       onClick={() => updateSettings({ ...state.settings, features: { ...state.settings.features, hoverStyle: "underline" } })}
                     >
-                      LINE
+                      {t("LINE", "下划线")}
                     </button>
                     <button
                       aria-pressed={state.settings.features.hoverStyle === "box"}
                       className={state.settings.features.hoverStyle === "box" ? "selected" : ""}
                       onClick={() => updateSettings({ ...state.settings, features: { ...state.settings.features, hoverStyle: "box" } })}
                     >
-                      BOX
+                      {t("BOX", "边框")}
                     </button>
                     <button
                       aria-pressed={state.settings.features.hoverStyle === "block"}
                       className={state.settings.features.hoverStyle === "block" ? "selected" : ""}
                       onClick={() => updateSettings({ ...state.settings, features: { ...state.settings.features, hoverStyle: "block" } })}
                     >
-                      BLOCK
+                      {t("BLOCK", "色块")}
                     </button>
                   </div>
                 </div>
                 <div className="setting-line">
-                  <label>Search</label>
+                  <label>{t("Search", "搜索框")}</label>
                   <ClockPicker
-                    label="Search position"
+                    label={t("Search position", "搜索框位置")}
                     value={state.settings.features.searchPosition}
                     onChange={(searchPosition) => {
                       if (searchPosition === "hidden") {
@@ -1435,15 +1506,15 @@ export function AppShell(props: Props) {
                   />
                 </div>
                 <div className="setting-line">
-                  <label>Search icon</label>
+                  <label>{t("Search icon", "搜索图标")}</label>
                   <VisibilityToggle
-                    label="Search icon"
+                    label={t("Search icon", "搜索图标")}
                     visible={state.settings.features.searchIcon}
                     onChange={(searchIcon) => updateSettings({ ...state.settings, features: { ...state.settings.features, searchIcon } })}
                   />
                 </div>
                 <div className="setting-line">
-                  <label>Search text</label>
+                  <label>{t("Search text", "搜索文字")}</label>
                   <SearchTextPicker
                     value={state.settings.features.searchText}
                     onChange={(searchText) => updateSettings({ ...state.settings, features: { ...state.settings.features, searchText } })}
@@ -1453,58 +1524,61 @@ export function AppShell(props: Props) {
 
               <section className="settings-section">
                 <div className="section-title sync-section-title">
-                  <span>SYNC</span>
-                  <i className={`sync-heading-status phase-${state.sync.phase}`} role="status" title={state.sync.message}>
-                    {state.sync.message}
+                  <span>{t("SYNC", "同步")}</span>
+                  <i className={`sync-heading-status phase-${state.sync.phase}`} role="status" title={message(state.sync.message)}>
+                    {message(state.sync.message)}
                   </i>
                 </div>
                 <div className="token-settings">
                   <div className="token-row">
                     <input
-                      aria-label="GitHub token"
+                      aria-label={t("GitHub token", "GitHub 令牌")}
                       type="text"
                       value={token}
                       onChange={(event) => setToken(event.target.value)}
-                      placeholder={state.token ? "TOKEN SAVED / CLEAR TO DISCONNECT" : "GITHUB TOKEN"}
+                      placeholder={state.token ? t("TOKEN SAVED / CLEAR TO DISCONNECT", "令牌已保存，清空可断开连接") : t("GITHUB TOKEN", "GitHub 令牌")}
                       autoComplete="off"
                       autoCapitalize="none"
                       spellCheck={false}
                     />
                     <button disabled={busy || (!token.trim() && !state.token)} onClick={() => props.onSaveToken?.(token, rememberToken)}>
-                      {state.token && !token.trim() ? "CLEAR" : "SAVE"}
+                      {state.token && !token.trim() ? t("CLEAR", "清除") : t("SAVE", "保存")}
                     </button>
                   </div>
                   <label className="token-preference">
                     <input type="checkbox" checked={rememberToken} onChange={(event) => setRememberToken(event.target.checked)} />
-                    Remember token on this device
+                    {t("Remember token on this device", "在此设备上记住令牌")}
                   </label>
                   <p className="settings-help">
                     {rememberToken
-                      ? "Saved until you disconnect. Use only on a trusted device."
+                      ? t("Saved until you disconnect. Use only on a trusted device.", "断开连接前将一直保存。请仅在可信设备上使用。")
                       : readonly
-                        ? "Kept only for this tab's session."
-                        : "Kept only until the browser closes."}{" "}
-                    Bookmarks and Notes are sent to your GitHub Gist; they are not end-to-end encrypted.
+                        ? t("Kept only for this tab's session.", "仅保留到当前标签页会话结束。")
+                        : t("Kept only until the browser closes.", "仅保留到浏览器关闭。")}{" "}
+                    {t(
+                      "Only Notes bodies are encrypted in your Gist. Bookmarks and note titles are readable.",
+                      "Gist 中只有笔记正文加密，书签和笔记标题仍可直接读取。"
+                    )}
                   </p>
                 </div>
                 {readonly && state.gistUrl && (
                   <p className="settings-help sync-source-link">
                     <a href={state.gistUrl} target="_blank" rel="noopener noreferrer">
-                      OPEN SOURCE GIST ↗
+                      {t("OPEN SOURCE GIST ↗", "打开源 Gist ↗")}
                     </a>
                   </p>
                 )}
                 {readonly && props.onRefresh && (
                   <div className="compact-actions sync-actions sync-actions-readonly">
                     <button disabled={busy || !state.tokenConfigured} onClick={props.onRefresh}>
-                      {busy ? "REFRESHING…" : "REFRESH NOW"}
+                      {busy ? t("REFRESHING…", "正在刷新…") : t("REFRESH NOW", "立即刷新")}
                     </button>
                   </div>
                 )}
                 {!readonly && (
                   <div className="compact-actions sync-actions">
                     <button disabled={busy || !state.tokenConfigured} onClick={props.onUpload}>
-                      UPLOAD
+                      {t("UPLOAD", "上传")}
                     </button>
                     <button
                       disabled={busy || !state.tokenConfigured}
@@ -1513,11 +1587,11 @@ export function AppShell(props: Props) {
                       onPointerDown={preloadDiffView}
                       onClick={props.onCompareRemote}
                     >
-                      DIFF
+                      {t("DIFF", "对比")}
                     </button>
                     {state.gistUrl && (
                       <a href={state.gistUrl} target="_blank" rel="noreferrer">
-                        OPEN ↗
+                        {t("OPEN ↗", "打开 ↗")}
                       </a>
                     )}
                   </div>
@@ -1526,12 +1600,12 @@ export function AppShell(props: Props) {
 
               {props.error && (
                 <div className="error-card" role="alert">
-                  {props.error}
+                  {message(props.error)}
                 </div>
               )}
               <p className="settings-help settings-footer">
-                <a href="./help.html" target="_blank" rel="noopener noreferrer">
-                  CONNECTION HELP & PRIVACY ↗
+                <a href={`./help.html?lang=${language}`} target="_blank" rel="noopener noreferrer">
+                  {t("CONNECTION HELP & PRIVACY ↗", "连接帮助与隐私政策 ↗")}
                 </a>
               </p>
             </div>

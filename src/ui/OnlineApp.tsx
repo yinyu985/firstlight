@@ -18,6 +18,8 @@ import {
 } from "./onlineCache";
 import { readOnlineToken, saveOnlineToken, TOKEN_KEY } from "./tokenStorage";
 import { clearSilkPoster } from "./silkPoster";
+import { startupLanguage } from "./i18n";
+import { localizeMessage } from "./messageTranslations";
 
 const SETTINGS_KEY = "firstlight.online.settings";
 const EMPTY_MESSAGE = "No Firstlight Gist found";
@@ -58,6 +60,7 @@ function onlineState(
 ): AppState {
   return {
     target: "online",
+    language: file?.language,
     bookmarks: snapshot?.bookmarks ?? [],
     notes: snapshot?.notes ?? [],
     settings: localSettings() ?? snapshot?.config ?? DEFAULT_SETTINGS,
@@ -169,7 +172,7 @@ export function OnlineApp() {
                 content = text;
               });
               if (!current()) return;
-              file = { gistId: remote.gistId, gistUrl: remote.htmlUrl, remoteUpdatedAt: remote.updatedAt, content };
+              file = { gistId: remote.gistId, gistUrl: remote.htmlUrl, remoteUpdatedAt: remote.updatedAt, content, language: remote.language };
               snapshot = remote.snapshot;
               if (remote.settingsRepair) warning = settingsRepairMessage(remote.settingsRepair, remote.settingsRepairFields);
             }
@@ -281,7 +284,7 @@ export function OnlineApp() {
     // needs network feedback; a warm reload never displays a loading label.
     return busy ? (
       <div className="loading" role="status">
-        Connecting…
+        {localizeMessage(startupLanguage(), "Connecting…")}
       </div>
     ) : null;
   }
@@ -302,7 +305,9 @@ export function OnlineApp() {
     }
 
     const id = createDataBookmarkId();
-    const viewerUrl = dataBookmarkViewerUrl(id, window.location.href);
+    const viewer = new URL(dataBookmarkViewerUrl(id, window.location.href));
+    if (document.documentElement.lang === "zh-CN") viewer.searchParams.set("lang", "zh");
+    const viewerUrl = viewer.href;
     if (state.settings.openTarget === "new-tab") window.open(viewerUrl, "_blank", "noopener,noreferrer");
     void stageDataBookmark(id, url)
       .then(() => {
@@ -321,6 +326,12 @@ export function OnlineApp() {
       error={[error, settingsError].filter(Boolean).join("\n") || undefined}
       onOpenBookmark={openBookmark}
       onSaveSettings={saveSettings}
+      onSaveLanguage={async (setting, gistId) => {
+        if (!gistId || !state.token) return;
+        if (state.token !== readOnlineToken().token) throw new Error("The Gist connection changed. Compare local and remote data again.");
+        await new GistClient(state.token).saveLanguage(gistId, setting);
+        setState((previous) => (previous?.token === state.token && previous?.sync.gistId === gistId ? { ...previous, language: setting } : previous));
+      }}
       onSaveToken={(token, remember) => void connect(token, remember)}
       onRefresh={state.tokenConfigured ? () => void connect(state.token!, Boolean(state.rememberToken)) : undefined}
     />

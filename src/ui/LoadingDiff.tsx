@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef } from "react";
 import { X } from "lucide-react";
+import { useI18n } from "./i18n";
 
 /** This shell is in the initial bundle so a stalled editor download is dismissible. */
 export function LoadingDiff({ onClose }: { onClose: () => void }) {
+  const { t, message } = useI18n();
   const close = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -16,7 +18,7 @@ export function LoadingDiff({ onClose }: { onClose: () => void }) {
       className="modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Snapshot comparison"
+      aria-label={t("Snapshot comparison", "快照对比")}
       onKeyDown={(event) => {
         if (event.key === "Tab") {
           event.preventDefault();
@@ -25,8 +27,8 @@ export function LoadingDiff({ onClose }: { onClose: () => void }) {
       }}
     >
       <div className="loading-dialog">
-        <span>LOADING DIFF…</span>
-        <button ref={close} className="icon-button" aria-label="Close" onClick={onClose}>
+        <span role="status">{message("LOADING DIFF…")}</span>
+        <button ref={close} className="icon-button" aria-label={t("Close", "关闭")} onClick={onClose}>
           <X size={20} />
         </button>
       </div>

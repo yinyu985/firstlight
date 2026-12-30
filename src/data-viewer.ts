@@ -1,15 +1,22 @@
 import "./ui/data-viewer.css";
+import { localizeMessage } from "./ui/messageTranslations";
 import { consumeDataBookmark } from "./shared/dataBookmarkStore";
+
+const language = new URLSearchParams(window.location.search).get("lang") === "zh" ? "zh" : "en";
+document.documentElement.lang = language === "zh" ? "zh-CN" : "en";
+document.title = language === "zh" ? "Firstlight 数据书签" : "Firstlight Data Bookmark";
 
 const frame = document.querySelector<HTMLIFrameElement>("#data-bookmark-frame");
 const status = document.querySelector<HTMLElement>("#data-bookmark-status");
 if (!frame || !status) throw new Error("Data bookmark viewer markup is incomplete.");
 const viewerFrame = frame;
 const viewerStatus = status;
+viewerStatus.textContent = localizeMessage(language, "Loading data bookmark...");
+viewerFrame.title = language === "zh" ? "数据书签启动器" : "Data bookmark launcher";
 
 function showError(message: string): void {
   viewerStatus.hidden = false;
-  viewerStatus.textContent = message;
+  viewerStatus.textContent = localizeMessage(language, message);
   viewerStatus.dataset.state = "error";
 }
 
@@ -39,7 +46,7 @@ async function loadDataBookmark(): Promise<void> {
     } else if (message.type === "FIRSTLIGHT_DATA_OPENED" || message.type === "FIRSTLIGHT_DATA_ERROR") {
       window.clearTimeout(timeout);
       window.removeEventListener("message", receiveMessage);
-      if (message.type === "FIRSTLIGHT_DATA_ERROR") showError(message.message ?? "Unable to open the data bookmark.");
+      if (message.type === "FIRSTLIGHT_DATA_ERROR") showError(typeof message.message === "string" ? message.message : "Unable to open the data bookmark.");
       else viewerStatus.hidden = true;
     }
   }

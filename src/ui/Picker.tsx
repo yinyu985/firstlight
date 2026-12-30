@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { useI18n } from "./i18n";
 
 interface Option<T> {
   value: T;
@@ -16,6 +17,7 @@ interface Props<T> {
 }
 
 export function Picker<T extends string | number>({ value, options, label, display, menuClass = "", lang, onChange }: Props<T>) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -85,7 +87,7 @@ export function Picker<T extends string | number>({ value, options, label, displ
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen((current) => !current)}
       >
-        <span>{display ?? options.find((option) => option.value === value)?.label ?? "SELECT"}</span>
+        <span>{display ?? options.find((option) => option.value === value)?.label ?? t("SELECT", "选择")}</span>
         <b className="picker-arrow" aria-hidden="true" />
       </button>
       {open && (

@@ -4,6 +4,7 @@ import type { BookmarkItem, Background } from "../shared/model";
 import { canOpenBookmark } from "../shared/url";
 import { countBookmarkUrls as countUrls, getBookmarkTitle } from "./bookmarks";
 import { localThemeVariables, useLocalPanelTheme } from "./panelTheme";
+import { useI18n } from "./i18n";
 import { VirtualItems } from "./VirtualItems";
 
 interface FolderListProps {
@@ -13,6 +14,7 @@ interface FolderListProps {
 }
 
 function FolderList({ nodes, onOpen, showDetails }: FolderListProps) {
+  const { language, t } = useI18n();
   const [expanded, setExpanded] = useState<Set<BookmarkItem>>(() => new Set());
   const hostRef = useRef<HTMLDivElement>(null);
   const [rowHeight, setRowHeight] = useState(26);
@@ -43,7 +45,7 @@ function FolderList({ nodes, onOpen, showDetails }: FolderListProps) {
       items={visible}
       isFocusable={({ item }) => item.children !== undefined || (item.url !== undefined && canOpenBookmark(item.url))}
       rowHeight={rowHeight}
-      empty={<div className="folder-empty">EMPTY</div>}
+      empty={<div className="folder-empty">{t("EMPTY", "空文件夹")}</div>}
       renderItem={({ item, depth }, index) => {
         const isFolder = item.children !== undefined;
         const isExpanded = expanded.has(item);
@@ -74,7 +76,7 @@ function FolderList({ nodes, onOpen, showDetails }: FolderListProps) {
                     {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                   </span>
                 )}
-                <span className="row-title">{getBookmarkTitle(item)}</span>
+                <span className="row-title">{getBookmarkTitle(item, language)}</span>
                 {isFolder && showDetails && <span className="row-count">{countUrls(item.children ?? [])}</span>}
               </span>
             </button>

@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useI18n } from "./i18n";
 
 export function useClock(showSeconds: boolean, enabled = true): string {
+  const { language } = useI18n();
   const formatter = useMemo(
     () =>
-      new Intl.DateTimeFormat("zh-CN", {
+      new Intl.DateTimeFormat(language === "zh" ? "zh-CN" : "en-GB", {
         hour: "2-digit",
         minute: "2-digit",
         second: showSeconds ? "2-digit" : undefined,
         hour12: false
       }),
-    [showSeconds]
+    [language, showSeconds]
   );
   const format = useCallback(() => formatter.format(new Date()), [formatter]);
   const [clock, setClock] = useState(format);
