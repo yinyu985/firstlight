@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { deriveFolderTheme, sampleBackground } from "./theme";
+import { deriveFolderTheme, pageTint, sampleBackground } from "./theme";
+
+describe("pageTint", () => {
+  it("uses the background rather than the accent for the browser surface", () => {
+    expect(pageTint({ type: "solid", color: "#d37129" })).toBe("#d37129");
+    expect(pageTint({ type: "gradient", from: "#000000", to: "#ffffff", angle: 0 })).toBe("#636363");
+    expect(pageTint({ type: "dynamic", effect: "silk", from: "#fff755", to: "#fff755", angle: 0, speed: 9 })).toBe("#807c2b");
+    expect(pageTint({ type: "dynamic", effect: "neuroNoise", parameters: { colorBack: "#202044" }, speed: 1 })).toBe("#202044");
+  });
+});
 
 describe("deriveFolderTheme", () => {
   it("derives a tonal surface from a solid background", () => {

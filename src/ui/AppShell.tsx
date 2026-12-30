@@ -49,7 +49,7 @@ import { ErrorBoundary } from "./ErrorBoundary";
 import { useModalIsolation } from "./useModalIsolation";
 import { useSettingsViewport } from "./useSettingsViewport";
 import { VirtualItems } from "./VirtualItems";
-import { deriveFolderTheme } from "./theme";
+import { deriveFolderTheme, pageTint } from "./theme";
 import { localThemeVariables, useLocalPanelTheme } from "./panelTheme";
 import { FolderPopover } from "./BookmarkFolder";
 import { focusableElements } from "./focus";
@@ -146,6 +146,15 @@ export function backgroundColorCss(background: Background): string {
   if (background.type === "dynamic" && background.effect === "silk") return background.from;
   if (background.type === "dynamic" && background.effect === "flash") return "#000000";
   return background.type === "dynamic" ? `color-mix(in oklab, ${background.from} 50%, ${background.to})` : background.from;
+}
+
+function ColorInput({ label, value, onChange }: { label: string; value: string; onChange: (color: string) => void }) {
+  return (
+    <span className="color-swatch">
+      <span aria-hidden="true" style={{ backgroundColor: value }} />
+      <input aria-label={label} className="color-input" type="color" value={value} onChange={(event) => onChange(event.target.value)} />
+    </span>
+  );
 }
 
 interface OptionPickerProps {
@@ -252,7 +261,7 @@ function DynamicEffectColorField({ value, spec, onChange }: { value: string; spe
         <span>{spec.label}</span>
         {spec.hint && <small>{spec.hint}</small>}
       </label>
-      <input aria-label={spec.label} className="color-input" type="color" value={value} onChange={(event) => onChange(event.target.value)} />
+      <ColorInput label={spec.label} value={value} onChange={onChange} />
     </div>
   );
 }
@@ -621,6 +630,32 @@ function ShellContent(props: Props & { languageControls: ReturnType<typeof useIn
     [state.settings.background, state.settings.foreground.color]
   );
   const activeBackground = state.settings.background.type === "dynamic" ? normalizeDynamicBackground(state.settings.background) : state.settings.background;
+  const tint = useMemo(() => pageTint(state.settings.background), [state.settings.background]);
+  const backgroundImage = backgroundImageCss(activeBackground);
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    root.style.setProperty("--page-color", tint);
+    root.style.setProperty("--page-image", backgroundImage);
+    if (meta) meta.content = tint;
+    return () => {
+      root.style.removeProperty("--page-color");
+      root.style.removeProperty("--page-image");
+      meta?.removeAttribute("content");
+    };
+  }, [tint, backgroundImage]);
+  const sessionOnly = Boolean(state.token && !state.rememberToken);
+  useEffect(() => {
+    if (!readonly) return;
+    // Let the next navigation tint Safari before the encrypted snapshot is ready.
+    const key = "firstlight.online.edge-color.v1";
+    try {
+      if (!sessionOnly) sessionStorage.removeItem(key);
+      (sessionOnly ? sessionStorage : localStorage).setItem(key, tint);
+    } catch {
+      // Storage is optional; live colors still follow the current page.
+    }
+  }, [readonly, sessionOnly, tint]);
   const remoteOperationActive =
     state.tokenConfigured && (state.sync.phase === "uploading" || state.sync.phase === "discovering" || state.sync.phase === "restoring");
   // Keep foreground operations, conflicts and errors visible while language saves.
@@ -837,7 +872,7 @@ function ShellContent(props: Props & { languageControls: ReturnType<typeof useIn
       style={
         {
           backgroundColor: backgroundColorCss(activeBackground),
-          backgroundImage: backgroundImageCss(activeBackground),
+          backgroundImage,
           color: state.settings.foreground.color,
           "--foreground-color": state.settings.foreground.color,
           "--bookmark-font-size": `${state.settings.foreground.fontSize}px`,
@@ -1189,12 +1224,10 @@ function ShellContent(props: Props & { languageControls: ReturnType<typeof useIn
                 {state.settings.background.type === "solid" ? (
                   <div className="setting-line">
                     <label>{t("Color", "颜色")}</label>
-                    <input
-                      aria-label={t("Background color", "背景颜色")}
-                      className="color-input"
-                      type="color"
+                    <ColorInput
+                      label={t("Background color", "背景颜色")}
                       value={state.settings.background.color}
-                      onChange={(event) => setBackground({ type: "solid", color: event.target.value })}
+                      onChange={(color) => setBackground({ type: "solid", color })}
                     />
                   </div>
                 ) : activeBackground.type === "dynamic" ? (
@@ -1218,17 +1251,11 @@ function ShellContent(props: Props & { languageControls: ReturnType<typeof useIn
                               <span>{effect(dynamicBackground.effect === "snow" ? "雪花颜色" : "流光颜色")}</span>
                               <small>{effect(dynamicBackground.effect === "snow" ? "控制所有雪花使用的颜色" : "控制整片丝绸流光使用的主色")}</small>
                             </label>
-                            <input
-                              aria-label={effect(dynamicBackground.effect === "snow" ? "雪花颜色" : "流光颜色")}
-                              className="color-input"
-                              type="color"
+                            <ColorInput
+                              label={effect(dynamicBackground.effect === "snow" ? "雪花颜色" : "流光颜色")}
                               value={dynamicBackground.from}
-                              onChange={(event) =>
-                                setBackground({
-                                  ...dynamicBackground,
-                                  from: event.target.value,
-                                  to: dynamicBackground.effect === "silk" ? event.target.value : dynamicBackground.to
-                                })
+                              onChange={(from) =>
+                                setBackground({ ...dynamicBackground, from, to: dynamicBackground.effect === "silk" ? from : dynamicBackground.to })
                               }
                             />
                           </div>
@@ -1240,17 +1267,15 @@ function ShellContent(props: Props & { languageControls: ReturnType<typeof useIn
                                 <small>{effect(dynamicColorHint(dynamicBackground.effect))}</small>
                               </label>
                               <div className="color-pair" role="group" aria-label={effect("动效颜色")}>
-                                <input
-                                  aria-label={effect("第一种动效颜色")}
-                                  type="color"
+                                <ColorInput
+                                  label={effect("第一种动效颜色")}
                                   value={dynamicBackground.from}
-                                  onChange={(event) => setBackground({ ...dynamicBackground, from: event.target.value })}
+                                  onChange={(from) => setBackground({ ...dynamicBackground, from })}
                                 />
-                                <input
-                                  aria-label={effect("第二种动效颜色")}
-                                  type="color"
+                                <ColorInput
+                                  label={effect("第二种动效颜色")}
                                   value={dynamicBackground.to}
-                                  onChange={(event) => setBackground({ ...dynamicBackground, to: event.target.value })}
+                                  onChange={(to) => setBackground({ ...dynamicBackground, to })}
                                 />
                               </div>
                             </div>
@@ -1306,17 +1331,15 @@ function ShellContent(props: Props & { languageControls: ReturnType<typeof useIn
                     <div className="setting-line">
                       <label>{t("Colors", "颜色")}</label>
                       <div className="color-pair" role="group" aria-label={t("Gradient colors", "渐变颜色")}>
-                        <input
-                          aria-label={t("Gradient start color", "渐变起始色")}
-                          type="color"
+                        <ColorInput
+                          label={t("Gradient start color", "渐变起始色")}
                           value={modeColorSettings.from}
-                          onChange={(event) => updateGradientBackground({ from: event.target.value })}
+                          onChange={(from) => updateGradientBackground({ from })}
                         />
-                        <input
-                          aria-label={t("Gradient end color", "渐变结束色")}
-                          type="color"
+                        <ColorInput
+                          label={t("Gradient end color", "渐变结束色")}
                           value={modeColorSettings.to}
-                          onChange={(event) => updateGradientBackground({ to: event.target.value })}
+                          onChange={(to) => updateGradientBackground({ to })}
                         />
                       </div>
                     </div>
@@ -1362,22 +1385,18 @@ function ShellContent(props: Props & { languageControls: ReturnType<typeof useIn
                 </div>
                 <div className="setting-line">
                   <label>{t("Text color", "文字颜色")}</label>
-                  <input
-                    aria-label={t("Text color", "文字颜色")}
-                    className="color-input"
-                    type="color"
+                  <ColorInput
+                    label={t("Text color", "文字颜色")}
                     value={state.settings.foreground.color}
-                    onChange={(event) => updateSettings({ ...state.settings, foreground: { ...state.settings.foreground, color: event.target.value } })}
+                    onChange={(color) => updateSettings({ ...state.settings, foreground: { ...state.settings.foreground, color } })}
                   />
                 </div>
                 <div className="setting-line">
                   <label>{t("Theme color", "主题色")}</label>
-                  <input
-                    aria-label={t("Theme color", "主题色")}
-                    className="color-input"
-                    type="color"
+                  <ColorInput
+                    label={t("Theme color", "主题色")}
                     value={state.settings.features.themeColor}
-                    onChange={(event) => updateSettings({ ...state.settings, features: { ...state.settings.features, themeColor: event.target.value } })}
+                    onChange={(themeColor) => updateSettings({ ...state.settings, features: { ...state.settings.features, themeColor } })}
                   />
                 </div>
                 <div className="setting-line size-line">

@@ -1,5 +1,5 @@
 import type { Background } from "../shared/model";
-import { NEURO_NOISE_DEFAULT_COLORS } from "../shared/dynamicEffects";
+import { NEURO_NOISE_DEFAULT_COLORS, SNOW_DEFAULT_COLORS } from "../shared/dynamicEffects";
 
 interface Rgb {
   r: number;
@@ -108,6 +108,17 @@ function interpolateOklab(from: string, to: string, amount: number): string {
     a: start.a + (end.a - start.a) * t,
     b: start.b + (end.b - start.b) * t
   });
+}
+
+/** A solid tint for the browser chrome. Match the scene, not the UI accent. */
+export function pageTint(background: Background): string {
+  if (background.type === "dynamic") {
+    if (background.effect === "snow") return SNOW_DEFAULT_COLORS.background;
+    if (background.effect === "flash") return "#000000";
+    // Silk's selected color is the highlight, not the average of the folds.
+    if (background.effect === "silk") return mix(background.from, { r: 0, g: 0, b: 0 }, 0.5);
+  }
+  return sampleBackground(background, { x: 0.5, y: 0.5, width: 1, height: 1 });
 }
 
 export function sampleBackground(background: Background, sample: BackgroundSample): string {

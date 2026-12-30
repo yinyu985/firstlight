@@ -3,6 +3,62 @@ import { DEFAULT_SETTINGS } from "../src/shared/model";
 
 test.use({ isMobile: true, hasTouch: true, viewport: { width: 393, height: 852 }, deviceScaleFactor: 3 });
 
+test("mobile: rectangular color wells and an edge-to-edge background independent of the accent", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator('meta[name="viewport"]')).toHaveAttribute("content", /viewport-fit=cover/);
+  await page.getByRole("button", { name: "Open settings" }).tap();
+  const controls = page.locator('.settings-drawer input[type="color"]');
+  const checkSwatches = async (count: number) => {
+    await expect(controls).toHaveCount(count);
+    for (const input of await controls.all()) {
+      await input.scrollIntoViewIfNeeded();
+      expect(
+        await input.evaluate((node: HTMLInputElement) => {
+          const chip = node.previousElementSibling!;
+          const style = getComputedStyle(chip);
+          const box = node.getBoundingClientRect();
+          const visible = chip.getBoundingClientRect();
+          const center = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+          return (
+            center === node &&
+            box.width >= 44 &&
+            box.height >= 44 &&
+            getComputedStyle(node).opacity === "0" &&
+            visible.width > visible.height &&
+            visible.height > 0 &&
+            style.borderRadius === "0px" &&
+            style.backgroundColor !== "rgba(0, 0, 0, 0)"
+          );
+        })
+      ).toBe(true);
+    }
+  };
+  await checkSwatches(4);
+  await page.getByLabel("Gradient start color").fill("#55aa77");
+  await expect(page.locator("html")).toHaveCSS("background-image", /linear-gradient/);
+  await page.getByRole("button", { name: "SOLID", exact: true }).tap();
+  await checkSwatches(3);
+  await page.getByLabel("Background color").fill("#4488cc");
+  await page.getByLabel("Theme color").fill("#ff3322");
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#4488cc");
+  for (const selector of ["html", "body", ".app"]) await expect(page.locator(selector)).toHaveCSS("background-color", "rgb(68, 136, 204)");
+  await expect(page.locator(".color-swatch > span").first()).toHaveCSS("background-color", "rgb(68, 136, 204)");
+  await page.getByRole("button", { name: "DYNAMIC", exact: true }).tap();
+  await checkSwatches(4);
+  await page.getByRole("button", { name: "Close settings" }).tap();
+  for (const height of [700, 852]) {
+    await page.setViewportSize({ width: 393, height });
+    await expect
+      .poll(() =>
+        page.locator(".dynamic-background").evaluate((canvas) => {
+          const rect = canvas.getBoundingClientRect();
+          return rect.top <= 0 && rect.bottom >= window.innerHeight && rect.left <= 0 && rect.right >= window.innerWidth;
+        })
+      )
+      .toBe(true);
+  }
+});
+
 for (const theme of ["dark", "light"] as const) {
   test(`mobile settings: transparent close and reachable Save in ${theme} mode`, async ({ page }) => {
     await page.addInitScript((settings) => localStorage.setItem("firstlight.online.settings", JSON.stringify(settings)), {
