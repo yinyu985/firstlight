@@ -58,6 +58,8 @@ import { UI_ERROR_EVENT } from "./uiErrors";
 import { LoadingDiff } from "./LoadingDiff";
 
 const DynamicBackground = lazy(() => import("./DynamicBackground").then((module) => ({ default: module.DynamicBackground })));
+// Avoid a second lazy import and Suspense delay on the Silk homepage.
+const SilkFlow = lazy(() => import("./backgrounds/SilkFlow"));
 const NotesApp = lazy(() => import("./notes/NotesApp").then((module) => ({ default: module.NotesApp })));
 const DiffView = lazy(() => import("./DiffView"));
 const preloadDiffView = () => {
@@ -825,7 +827,16 @@ export function AppShell(props: Props) {
       {activeBackground.type === "dynamic" && !reducedMotion && (
         <ErrorBoundary key={activeBackground.effect} name="Background" silent>
           <Suspense fallback={null}>
-            <DynamicBackground background={activeBackground} />
+            {activeBackground.effect === "silk" ? (
+              <SilkFlow
+                from={activeBackground.from}
+                speed={activeBackground.speed}
+                parameters={activeBackground.parameters}
+                rememberPoster={readonly ? !state.token || Boolean(state.rememberToken) : undefined}
+              />
+            ) : (
+              <DynamicBackground background={activeBackground} />
+            )}
           </Suspense>
         </ErrorBoundary>
       )}

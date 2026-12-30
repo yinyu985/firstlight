@@ -8,7 +8,6 @@ const DotGrid = lazy(() => import("./backgrounds/DotGrid").then((module) => ({ d
 const Galaxy = lazy(() => import("./backgrounds/Galaxy").then((module) => ({ default: module.Galaxy })));
 const LightPillar = lazy(() => import("./backgrounds/LightPillar").then((module) => ({ default: module.LightPillar })));
 const Snow = lazy(() => import("./backgrounds/Snow").then((module) => ({ default: module.Snow })));
-const SilkFlow = lazy(() => import("./backgrounds/SilkFlow").then((module) => ({ default: module.SilkFlow })));
 const Flash = lazy(() => import("./backgrounds/Flash").then((module) => ({ default: module.Flash })));
 
 type ColorDynamicBackgroundSettings = Exclude<DynamicBackgroundSettings, { effect: "neuroNoise" }>;
@@ -670,12 +669,6 @@ export function DynamicBackground({ background }: Props) {
     return (
       <Suspense fallback={null}>
         <Flash className="dynamic-background" {...effectProps} />
-      </Suspense>
-    );
-  if (background.effect === "silk")
-    return (
-      <Suspense fallback={null}>
-        <SilkFlow className="dynamic-background" {...effectProps} />
       </Suspense>
     );
   if (background.effect === "dotGrid")

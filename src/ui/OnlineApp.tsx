@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { GistClient, GitHubError, normalizeGitHubToken } from "../shared/gist";
 import { cleanDataBookmarks, createDataBookmarkId, dataBookmarkViewerUrl, stageDataBookmark } from "../shared/dataBookmarkStore";
 import { DEFAULT_SETTINGS, canonicalSettings, type Snapshot, type SyncedSettings } from "../shared/model";
@@ -17,6 +17,7 @@ import {
   type CachedFile
 } from "./onlineCache";
 import { readOnlineToken, saveOnlineToken, TOKEN_KEY } from "./tokenStorage";
+import { clearSilkPoster } from "./silkPoster";
 
 const SETTINGS_KEY = "firstlight.online.settings";
 const EMPTY_MESSAGE = "No Firstlight Gist found";
@@ -81,6 +82,12 @@ export function OnlineApp() {
   const lastCheck = useRef<number | undefined>(undefined);
   const settingsTimer = useRef<number | undefined>(undefined);
   const pendingSettings = useRef<SyncedSettings | undefined>(undefined);
+
+  const background = state.settings.background;
+  const resolvingSettings = Boolean(state.token && (!state.sync.message || state.sync.phase === "discovering"));
+  useLayoutEffect(() => {
+    if (!resolvingSettings && (background.type !== "dynamic" || background.effect !== "silk")) clearSilkPoster();
+  }, [background, resolvingSettings]);
 
   const connect = useCallback(async (input: string, remember: boolean, automatic = false) => {
     if (automatic && connectionAbort.current) return;

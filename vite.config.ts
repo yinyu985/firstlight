@@ -97,6 +97,7 @@ export default defineConfig(({ mode }) => {
       name: "firstlight-manifest",
       async writeBundle(options) {
         await rm(resolve(options.dir!, "data-renderer.html"), { force: true });
+        await rm(resolve(options.dir!, "first-paint.js"), { force: true });
       },
       generateBundle() {
         this.emitFile({

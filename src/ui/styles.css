@@ -158,6 +158,14 @@ a:focus-visible,
 .app.background-dynamic {
   background-repeat: no-repeat;
 }
+/* Keep the document's Silk texture visible through cache hydration and lazy imports. */
+:root[data-silk-poster] .app {
+  background: transparent !important;
+  transition: none;
+}
+:root[data-silk-poster] .app::before {
+  background: none;
+}
 .app.background-dynamic::before {
   background: none;
 }

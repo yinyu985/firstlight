@@ -1,5 +1,6 @@
 import { createFrameGate } from "./frameBudget";
-import { useEffect, useRef, type ReactElement } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactElement } from "react";
+import { saveSilkPoster } from "../silkPoster";
 import { boundedCanvasSize } from "./canvasSizing";
 
 // Adapted from React Bits Silk by David Haz.
@@ -24,6 +25,7 @@ export interface SilkFlowProps {
   to?: string;
   speed?: number;
   parameters?: SilkFlowParameters;
+  rememberPoster?: boolean;
 }
 
 interface SilkFlowRuntime extends SilkFlowSettings {
@@ -209,16 +211,20 @@ function destroyRenderer(renderer: Renderer | null): void {
   renderer.gl.deleteProgram(renderer.program);
 }
 
-export function SilkFlow({ className = "dynamic-background", from = "#48b676", speed = 9, parameters }: SilkFlowProps): ReactElement {
+export function SilkFlow({ className = "dynamic-background", from = "#48b676", speed = 9, parameters, rememberPoster }: SilkFlowProps): ReactElement {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const invalidateRef = useRef<(() => void) | null>(null);
   const resolved = resolveSilkFlowSettings(speed, parameters);
+  const signature = JSON.stringify([from, resolved.scale, resolved.noiseIntensity, resolved.rotation]);
+  const poster = useRef({ signature, pending: true });
   const runtimeRef = useRef<SilkFlowRuntime>({ ...resolved, color: silkFlowColor(from) });
   runtimeRef.current = { ...resolved, color: silkFlowColor(from) };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    canvas.style.visibility = "hidden";
+    poster.current.pending = true;
     let renderer = createRenderer(canvas);
     let animationFrame: number | null = null;
     let elapsed = 0;
@@ -270,6 +276,11 @@ export function SilkFlow({ className = "dynamic-background", from = "#48b676", s
       gl.uniform1f(uniforms.rotation, settings.rotation);
       gl.uniform1f(uniforms.noiseIntensity, settings.noiseIntensity);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (canvas.style.visibility === "hidden") canvas.style.visibility = "visible";
+      if (poster.current.pending && rememberPoster !== undefined) {
+        poster.current.pending = false;
+        saveSilkPoster(canvas, poster.current.signature, rememberPoster);
+      }
       if (settings.speed !== 0) schedule();
     };
 
@@ -282,6 +293,7 @@ export function SilkFlow({ className = "dynamic-background", from = "#48b676", s
     };
     const handleContextLost = (event: Event) => {
       event.preventDefault();
+      canvas.style.visibility = "hidden";
       if (animationFrame !== null) window.cancelAnimationFrame(animationFrame);
       animationFrame = null;
       destroyRenderer(renderer);
@@ -295,14 +307,14 @@ export function SilkFlow({ className = "dynamic-background", from = "#48b676", s
       schedule();
     };
 
-    invalidateRef.current = schedule;
     const resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(canvas);
     document.addEventListener("visibilitychange", handleVisibility);
     canvas.addEventListener("webglcontextlost", handleContextLost);
     canvas.addEventListener("webglcontextrestored", handleContextRestored);
     resize();
-    schedule();
+    invalidateRef.current = schedule;
+    draw(performance.now());
     return () => {
       disposed = true;
       invalidateRef.current = null;
@@ -314,11 +326,21 @@ export function SilkFlow({ className = "dynamic-background", from = "#48b676", s
       destroyRenderer(renderer);
       renderer = null;
     };
-  }, []);
+  }, [rememberPoster]);
 
   useEffect(() => {
     invalidateRef.current?.();
   }, [from, speed, parameters]);
+
+  useEffect(() => {
+    if (rememberPoster === undefined || poster.current.signature === signature) return;
+    // Never read back the GPU for every slider event.
+    const timer = window.setTimeout(() => {
+      poster.current = { signature, pending: true };
+      invalidateRef.current?.();
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [signature, rememberPoster]);
 
   return <canvas ref={canvasRef} className={className} aria-hidden="true" />;
 }
