@@ -71,10 +71,9 @@ function onlineState(
 }
 
 export function OnlineApp() {
-  const [state, setState] = useState(() => {
-    const saved = readOnlineToken();
-    return onlineState(saved.token, saved.remember);
-  });
+  // Even a cache hit waits for authenticated decryption. Do not mount an empty
+  // grid with default clock/search positions before its actual layout is known.
+  const [state, setState] = useState<AppState | undefined>(() => (readOnlineToken().token ? undefined : onlineState()));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [settingsError, setSettingsError] = useState<string>();
@@ -83,11 +82,10 @@ export function OnlineApp() {
   const settingsTimer = useRef<number | undefined>(undefined);
   const pendingSettings = useRef<SyncedSettings | undefined>(undefined);
 
-  const background = state.settings.background;
-  const resolvingSettings = Boolean(state.token && (!state.sync.message || state.sync.phase === "discovering"));
+  const background = state?.settings.background;
   useLayoutEffect(() => {
-    if (!resolvingSettings && (background.type !== "dynamic" || background.effect !== "silk")) clearSilkPoster();
-  }, [background, resolvingSettings]);
+    if (background && (background.type !== "dynamic" || background.effect !== "silk")) clearSilkPoster();
+  }, [background]);
 
   const connect = useCallback(async (input: string, remember: boolean, automatic = false) => {
     if (automatic && connectionAbort.current) return;
@@ -142,11 +140,15 @@ export function OnlineApp() {
         if (cache) {
           deferOnlineRefresh(saved.remember);
         } else {
-          setState((previous) => ({
-            ...onlineState(token, remember),
-            settings: previous.settings,
-            sync: { phase: "discovering", message: "Connecting…" }
-          }));
+          // Keep an already open settings drawer mounted during a manual connection.
+          setState(
+            (previous) =>
+              previous && {
+                ...onlineState(token, remember),
+                settings: previous.settings,
+                sync: { phase: "discovering", message: "Connecting…" }
+              }
+          );
         }
         try {
           const client = new GistClient(token, signal);
@@ -195,9 +197,9 @@ export function OnlineApp() {
       if (signal.aborted) return;
       const message = cause instanceof Error ? cause.message : "Read failed";
       setState((previous) => ({
-        ...(sameAccount ? previous : onlineState(input, remember)),
+        ...(sameAccount && previous ? previous : onlineState(input, remember)),
         tokenConfigured: sameAccount,
-        sync: { phase: "error", message, gistId: sameAccount ? previous.sync.gistId : undefined }
+        sync: { phase: "error", message, gistId: sameAccount ? previous?.sync.gistId : undefined }
       }));
       setError(message);
     } finally {
@@ -226,6 +228,7 @@ export function OnlineApp() {
     const loadSaved = () => {
       const saved = readOnlineToken();
       if (saved.token) void connect(saved.token, saved.remember, true);
+      else setState((previous) => previous ?? onlineState());
     };
     loadSaved();
     const raw = readStorage(SETTINGS_KEY);
@@ -257,7 +260,7 @@ export function OnlineApp() {
       connectionAbort.current = undefined;
       setBusy(false);
       setError(undefined);
-      setState(onlineState(saved.token, saved.remember));
+      setState(saved.token ? undefined : onlineState());
       loadSaved();
     };
     window.addEventListener("storage", onStorage);
@@ -273,9 +276,19 @@ export function OnlineApp() {
     };
   }, [connect, flushSettings]);
 
+  if (!state) {
+    // The document already paints the saved background. Only a cache miss
+    // needs network feedback; a warm reload never displays a loading label.
+    return busy ? (
+      <div className="loading" role="status">
+        Connecting…
+      </div>
+    ) : null;
+  }
+
   const saveSettings = (settings: SyncedSettings) => {
     const next = canonicalSettings(settings);
-    setState((current) => ({ ...current, settings: next }));
+    setState((current) => current && { ...current, settings: next });
     pendingSettings.current = next;
     if (settingsTimer.current !== undefined) window.clearTimeout(settingsTimer.current);
     settingsTimer.current = window.setTimeout(flushSettings, 120);
