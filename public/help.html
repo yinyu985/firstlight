@@ -22,12 +22,14 @@
         </p>
         <h2>选择语言</h2>
         <p>
-          在 Firstlight
-          设置中选择「跟随系统」「中文」或「English」。「跟随系统」使用浏览器报告的首选语言：中文环境显示简体中文，其他环境（包括日语）显示英文。同步的是「跟随系统」这个选择，不同设备可以显示不同的语言。
+          在设置中选择「跟随系统」（<code>auto</code>）、「中文」（<code>zh</code>）或「English」（<code>en</code>）。「跟随系统」按各设备的浏览器首选语言显示：中文环境用简体中文，其他环境用英文。
         </p>
         <p>
-          语言偏好通过同一个 Secret Gist 中的独立文件 <code>firstlight.language.json</code> 同步。只有在已连接时主动更改语言，Online 才会写入这个文件。Online
-          不会向 GitHub 写入书签、Notes、其他设置或完整快照。页面顶部的语言按钮只切换帮助和隐私政策的显示语言，不会更改应用设置或写入 Gist。
+          扩展将语言选择与其他显示设置一起保存，上传快照时将语言选择写入 <code>firstlight.json</code> 的
+          <code>config.language</code>。旧配置缺少该字段时默认跟随系统。扩展不会改写或删除旧版语言文件。
+        </p>
+        <p>
+          Online 网页版（包括 Safari）只读 Gist，切换语言立即生效，仅限本机。页面顶部的语言按钮只切换帮助和隐私政策的显示语言，不会更改应用设置或写入 Gist。
         </p>
         <h2>连接 GitHub</h2>
         <ol>
@@ -46,9 +48,9 @@
         </ol>
         <h2>Online 主页如何更新</h2>
         <p>
-          Online 正常启动时只读，不写入 GitHub。首次连接后，Online 优先显示本地快照。10 分钟内重复打开不会自动请求 GitHub。超过 10
-          分钟后，下次打开或切回页面时会在后台检查。检查失败时仍可使用上次的书签。后台检查只更新扩展改过的显示设置。点「设置 → 同步 →
-          立即刷新」会重新读取书签、笔记和完整显示配置，成功后替换此前在本机调整的显示设置，失败则保留。
+          首次连接后，Online 优先显示本地快照。10 分钟内重复打开不会自动请求 GitHub。超过 10
+          分钟后，下次打开或切回页面时会在后台检查。检查失败时仍可使用上次的书签。后台更新只应用远端有变化的显示设置，其余保留本机选择。点「设置 → 同步 →
+          立即刷新」会重新读取书签和笔记。刷新成功后，语言和其他显示设置都以远端为准；失败则保留本机设置。
         </p>
         <p>仅在自己的设备上选择记住 Token，让新标签页共用连接和缓存。未勾选时只在当前标签页会话内保存。清空 Token 并点击「清除」会同时清除缓存。</p>
         <h2>扩展中的同步、冲突与恢复</h2>
@@ -86,7 +88,7 @@
         </p>
         <h2>数据与书签页面</h2>
         <p>
-          仅有 Gist 链接不能解密新版 Notes 正文，但仍能读取笔记标题、ID、时间、书签、设置、语言偏好和旧明文历史。Token 泄露会同时暴露访问权限和 Notes
+          仅有 Gist 链接不能解密新版 Notes 正文，但仍能读取笔记标题、ID、时间、书签、设置（含语言偏好）和旧明文历史。Token 泄露会同时暴露访问权限和 Notes
           解密能力；GitHub 鉴权会收到 Token，因此此方案不对 GitHub 保密。请勿在同步笔记中保存密码、私钥或长期凭证。
         </p>
         <p>
@@ -105,14 +107,16 @@
         </p>
         <h2>Choose a language</h2>
         <p>
-          In Firstlight settings, choose System, 中文 or English. System uses the preferred language reported by each browser: Simplified Chinese for Chinese
-          locales and English for all others. Firstlight syncs the System choice, not the language it resolves to on each device.
+          In settings, choose System (<code>auto</code>), 中文 (<code>zh</code>) or English (<code>en</code>). System uses each browser’s preferred language:
+          Simplified Chinese for Chinese locales and English for all others.
         </p>
         <p>
-          The language preference syncs through a separate file, <code>firstlight.language.json</code>, in the same Secret Gist. Online writes only to that
-          file, and only when you explicitly change the language while connected. It never writes bookmarks, Notes, other settings or the full snapshot to
-          GitHub. The buttons at the top of this page only change the language of Help and the Privacy Policy. They do not change app settings or write to your
-          Gist.
+          The extension saves your choice with the other display settings and uploads it as <code>config.language</code> in <code>firstlight.json</code>. Older
+          settings without this field default to System. The extension does not modify or delete the old language file.
+        </p>
+        <p>
+          The Online web app reads your Gist but never writes to it, including in Safari. Language changes take effect immediately on this device only. The
+          buttons at the top of this page only change the language of Help and the Privacy Policy. They do not change app settings or write to your Gist.
         </p>
         <h2>Connect to GitHub</h2>
         <ol>
@@ -135,10 +139,10 @@
         </ol>
         <h2>How Online checks for updates</h2>
         <p>
-          Normal startup is read-only. After you connect, Online shows the cached snapshot first. Reopening it within 10 minutes does not automatically contact
-          GitHub. After that, Online checks in the background the next time you open or return to the page. If the check fails, you can still use your cached
-          bookmarks. Background checks apply only display settings changed in the extension. Settings → SYNC → REFRESH NOW reloads bookmarks, notes and all
-          display settings. A successful refresh replaces earlier local display preferences; a failed refresh keeps them.
+          After you connect, Online shows the cached snapshot first. Reopening it within 10 minutes does not automatically contact GitHub. After that, Online
+          checks in the background the next time you open or return to the page. If the check fails, you can still use your cached bookmarks. Background updates
+          apply only display settings that changed in the Gist, keeping your other local choices. Settings → SYNC → REFRESH NOW reloads bookmarks and notes. A
+          successful refresh applies the language and all other display settings from the Gist. A failed refresh keeps your local settings.
         </p>
         <p>
           Only remember the token on your own device. This lets tabs share the connection and cache. Otherwise, both last only for the current tab session.
@@ -184,8 +188,8 @@
         </p>
         <h2>Data and bookmark safety</h2>
         <p>
-          Anyone with the Gist link can read note titles, IDs, timestamps, bookmarks, settings, the language preference and old plain-text revisions, but the
-          link alone cannot decrypt current note bodies. A leaked token grants access and the ability to decrypt Notes. GitHub receives the token for
+          Anyone with the Gist link can read note titles, IDs, timestamps, bookmarks, settings (including language preference) and old plain-text revisions, but
+          the link alone cannot decrypt current note bodies. A leaked token grants access and the ability to decrypt Notes. GitHub receives the token for
           authentication, so this does not keep Notes secret from GitHub. Do not store passwords, private keys or long-lived credentials in synced notes.
         </p>
         <p>

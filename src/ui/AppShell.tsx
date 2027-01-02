@@ -57,7 +57,7 @@ import { Clock } from "./Clock";
 import type { NotesAppHandle } from "./notes/NotesApp";
 import { UI_ERROR_EVENT } from "./uiErrors";
 import { LoadingDiff } from "./LoadingDiff";
-import { I18nContext, useI18n, useInterfaceLanguage, type SaveLanguage } from "./i18n";
+import { I18nContext, useI18n, useInterfaceLanguage } from "./i18n";
 
 const DynamicBackground = lazy(() => import("./DynamicBackground").then((module) => ({ default: module.DynamicBackground })));
 // Avoid a second lazy import and Suspense delay on the Silk homepage.
@@ -78,7 +78,6 @@ interface Props {
   onSaveSettings?: (settings: SyncedSettings) => void;
   onSaveToken?: (token: string, rememberToken: boolean) => void;
   onRefresh?: () => void;
-  onSaveLanguage?: SaveLanguage;
   onUpload?: () => void;
   onImportBookmarks?: () => void;
   onCompareRemote?: () => void;
@@ -584,18 +583,16 @@ function trapTabKey(event: ReactKeyboardEvent<HTMLElement>): void {
 }
 
 export function AppShell(props: Props) {
-  const { state } = props;
-  const languageControls = useInterfaceLanguage(state.language, state.tokenConfigured ? state.sync.gistId : undefined, props.onSaveLanguage);
+  const context = useInterfaceLanguage(props.state.settings.language);
   return (
-    <I18nContext.Provider value={languageControls.context}>
-      <ShellContent {...props} languageControls={languageControls} />
+    <I18nContext.Provider value={context}>
+      <ShellContent {...props} />
     </I18nContext.Provider>
   );
 }
 
-function ShellContent(props: Props & { languageControls: ReturnType<typeof useInterfaceLanguage> }) {
+function ShellContent(props: Props) {
   const { language, t, message, effect } = useI18n();
-  const { preference, choose, status: languageStatus } = props.languageControls;
   const { state, onCloseDiff } = props;
   const reducedMotion = useReducedMotion();
   const [query, setQuery] = useState("");
@@ -658,9 +655,7 @@ function ShellContent(props: Props & { languageControls: ReturnType<typeof useIn
   }, [readonly, sessionOnly, tint]);
   const remoteOperationActive =
     state.tokenConfigured && (state.sync.phase === "uploading" || state.sync.phase === "discovering" || state.sync.phase === "restoring");
-  // Keep foreground operations, conflicts and errors visible while language saves.
-  const syncingLanguage = languageStatus === "saving" && (state.sync.phase === "synced" || state.sync.phase === "local-only");
-  const syncHeading = syncingLanguage ? t("Syncing…", "同步中…") : message(state.sync.message);
+  const syncHeading = message(state.sync.message);
   const notificationMessage = visibleToast?.message ?? (showSyncNotice ? state.sync.message : undefined);
   const hasNotification = Boolean(notificationMessage);
   const diffKey = state.diff?.id;
@@ -1130,9 +1125,11 @@ function ShellContent(props: Props & { languageControls: ReturnType<typeof useIn
                         key={value}
                         type="button"
                         lang={value === "auto" ? undefined : value === "zh" ? "zh-CN" : "en"}
-                        aria-pressed={preference === value}
-                        className={preference === value ? "selected" : ""}
-                        onClick={() => choose(value)}
+                        aria-pressed={state.settings.language === value}
+                        className={state.settings.language === value ? "selected" : ""}
+                        onClick={() => {
+                          if (state.settings.language !== value) updateSettings({ ...state.settings, language: value });
+                        }}
                       >
                         {value === "auto" ? t("System", "跟随系统") : value === "zh" ? "中文" : "English"}
                       </button>
@@ -1535,17 +1532,10 @@ function ShellContent(props: Props & { languageControls: ReturnType<typeof useIn
               <section className="settings-section">
                 <div className="section-title sync-section-title">
                   <span>{t("SYNC", "同步")}</span>
-                  <i className={`sync-heading-status phase-${syncingLanguage ? "uploading" : state.sync.phase}`} role="status" title={syncHeading}>
+                  <i className={`sync-heading-status phase-${state.sync.phase}`} role="status" title={syncHeading}>
                     {syncHeading}
                   </i>
                 </div>
-                {(languageStatus === "storage" || languageStatus === "failed") && (
-                  <p className="settings-help" role="alert">
-                    {languageStatus === "storage"
-                      ? t("Could not save language on this device.", "无法在本机保存语言设置。")
-                      : t("Language sync failed. Select it again to retry.", "语言同步失败，请再点一次重试。")}
-                  </p>
-                )}
                 <div className="token-settings">
                   <div className="token-row">
                     <input

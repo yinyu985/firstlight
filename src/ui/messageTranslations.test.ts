@@ -22,7 +22,6 @@ describe("localizeMessage", () => {
     ["firstlight.json is missing from the Gist", "Gist 中缺少 firstlight.json"],
     ["GitHub request failed (403)", "GitHub 请求失败（403）"],
     ["Failed to read the complete snapshot (502)", "无法读取完整快照（502）"],
-    ["Language sync was not confirmed", "无法确认语言设置是否已同步"],
     ["Duplicate note id at index 0", "笔记 ID 重复（索引 0）"],
     ["Note updatetime is invalid at index 123", "笔记修改时间无效（索引 123）"],
     ["Notes could not be displayed. Unsaved edits may not have been saved.", "无法显示笔记。最近的更改可能未保存。"],

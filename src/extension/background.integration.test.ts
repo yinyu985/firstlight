@@ -239,6 +239,34 @@ afterEach(async () => {
 });
 
 describe("extension background integration", () => {
+  it("moves old local language metadata into normal settings once without an eager write to GitHub", async () => {
+    const { language: _language, ...settings } = snapshotFrom([], DEFAULT_SETTINGS).config;
+    const legacy = { setupSeen: true, settings, language: { preference: "zh", updatedAt: 100 } };
+    const mock = chromeMock(legacy as unknown as StoredState);
+    vi.stubGlobal("chrome", mock.api);
+    await import("./background");
+    const current = await sendRequest(mock.messageListeners[0], { type: "GET_STATE" });
+    expect(current.state?.settings.language).toBe("zh");
+    expect(mock.getStored().settings?.language).toBe("zh");
+    expect(mock.getStored()).not.toHaveProperty("language");
+    expect(gistMock.update).not.toHaveBeenCalled();
+    expect(gistMock.create).not.toHaveBeenCalled();
+  });
+
+  it("queues a language-only change for the regular debounced snapshot upload", async () => {
+    const original = snapshotFrom([], DEFAULT_SETTINGS, [], LOCAL_TIME);
+    const mock = chromeMock(await connectedState(original));
+    gistMock.read.mockResolvedValue(remote(original));
+    vi.stubGlobal("chrome", mock.api);
+    await import("./background");
+    const saved = await sendRequest(mock.messageListeners[0], { type: "SAVE_SETTINGS", settings: { ...original.config, language: "zh" } });
+    expect(saved.state?.settings.language).toBe("zh");
+    expect(mock.getStored().pendingUpload).toBeDefined();
+    expect(gistMock.update).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(10001);
+    await vi.waitFor(() => expect(gistMock.update).toHaveBeenCalledTimes(1));
+    expect(gistMock.update.mock.calls[0][1].config.language).toBe("zh");
+  });
   it.each(["SAVE_SETTINGS", "SAVE_NOTES"] as const)("keeps committed data intact when %s fails, including the subsequent error-status write", async (type) => {
     const before = snapshotFrom([], DEFAULT_SETTINGS, [], LOCAL_TIME);
     const mock = chromeMock(await connectedState(before));

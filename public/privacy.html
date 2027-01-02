@@ -19,7 +19,7 @@
         <p>更新日期：2026-12-30。适用于此仓库构建的 Firstlight Chrome 扩展及 Online 网页版。</p>
         <h2>处理哪些数据、用于什么</h2>
         <p>
-          Firstlight 读取 Chrome 书签栏的名称、URL 和文件夹层级，处理你写入的 Notes、显示设置、语言偏好及 GitHub
+          Firstlight 读取 Chrome 书签栏的名称、URL 和文件夹层级，处理你写入的 Notes、显示设置（含语言偏好）及 GitHub
           Token。这些数据只用于书签展示、搜索、笔记、界面语言选择、跨设备同步和恢复。Firstlight 不读取浏览历史或其他网站的表单内容，不包含广告、分析 SDK
           或使用行为遥测。
         </p>
@@ -30,8 +30,8 @@
         </p>
         <p>
           Online 将 Token 和最近一次验证通过的快照保存在当前标签页的 <code>sessionStorage</code>；勾选记住后改用
-          <code>localStorage</code>，供同一浏览器的标签页共用。缓存保留加密的 Notes 正文，书签、设置和笔记元数据可直接读取。Online
-          正常启动时只读，优先使用缓存，10 分钟内重复打开不会自动请求 GitHub。10 分钟是检查更新的间隔，不是删除期限。
+          <code>localStorage</code>，供同一浏览器的标签页共用。缓存保留加密的 Notes 正文，书签、设置和笔记元数据可直接读取。Online 启动时优先使用缓存，10
+          分钟内重复打开不会自动请求 GitHub。10 分钟是检查更新的间隔，不是删除期限。
         </p>
         <p>
           显示设置和排序偏好保存在本地。为避免打开主页时闪色，Online 还会在本地保留 FLOW II
@@ -45,9 +45,14 @@
         </p>
         <h2>语言偏好同步</h2>
         <p>
-          Firstlight 在同一个 Secret Gist 的独立文件 <code>firstlight.language.json</code> 中以明文同步语言选择（跟随系统 / 中文 /
-          English）及其更新时间。「跟随系统」根据各设备浏览器报告的首选语言显示简体中文或英文。只有在已连接时主动更改应用语言，Online
-          才会写入这个语言文件。Online 不会向 GitHub 写入书签、Notes、其他设置或完整快照。在帮助和隐私政策页面切换语言不会更改应用设置，也不会访问 GitHub。
+          扩展将语言偏好与其他显示设置一起保存和上传。<code>firstlight.json</code> 的
+          <code>config.language</code>
+          以明文记录跟随系统（<code>auto</code>）、中文（<code>zh</code>）或英文（<code>en</code>）。旧配置缺少该字段时默认跟随系统，按各设备的浏览器首选语言显示简体中文或英文。扩展不单独写入语言文件，也不删除旧文件。
+        </p>
+        <p>
+          Online 网页版（包括 Safari）只读
+          Gist，切换语言立即生效，仅限本机。后台更新只应用远端有变化的显示设置；「立即刷新」成功后，语言和其他显示设置都以远端为准。在帮助和隐私政策页面切换语言不会更改应用设置，也不会访问
+          GitHub。
         </p>
         <h2>其他服务</h2>
         <p>
@@ -70,7 +75,7 @@
         </p>
         <h2>安全边界与联系</h2>
         <p>
-          本地持久存储及下载的原文不加密。仅有 Gist 链接不能解密新版 Notes 正文，但可以读取笔记标题、ID、时间、书签、设置、语言偏好和旧明文历史。Token
+          本地持久存储及下载的原文不加密。仅有 Gist 链接不能解密新版 Notes 正文，但可以读取笔记标题、ID、时间、书签、设置（含语言偏好）和旧明文历史。Token
           泄露会暴露正文；GitHub 鉴权会收到 Token，因此此方案不对 GitHub 保密。
         </p>
         <p>
@@ -85,9 +90,10 @@
         <p>Updated December 30, 2026. This policy applies to the Firstlight Chrome extension and Online web app built from this repository.</p>
         <h2>What data Firstlight uses and why</h2>
         <p>
-          Firstlight reads names, URLs and folder structure from your Chrome bookmarks bar. It processes your Notes, display settings, language preference and
-          GitHub token. It uses this data only to display and search bookmarks, provide notes, select the interface language, sync across devices and restore
-          data. Firstlight does not read browsing history or form contents on other sites. It contains no ads, analytics SDKs or usage telemetry.
+          Firstlight reads names, URLs and folder structure from your Chrome bookmarks bar. It processes your Notes, display settings (including language
+          preference) and GitHub token. It uses this data only to display and search bookmarks, provide notes, select the interface language, sync across
+          devices and restore data. Firstlight does not read browsing history or form contents on other sites. It contains no ads, analytics SDKs or usage
+          telemetry.
         </p>
         <h2>Storage and transmission</h2>
         <p>
@@ -98,8 +104,8 @@
         <p>
           Online stores the token and the last verified snapshot in the current tab’s <code>sessionStorage</code>. If you choose to remember the token, Online
           uses <code>localStorage</code> instead so tabs in the same browser can share them. Cached note bodies remain encrypted, but bookmarks, settings and
-          note metadata are readable. Normal startup is read-only and uses the cache first. Reopening Online within 10 minutes does not automatically contact
-          GitHub. The 10-minute interval determines when to check for updates, not when to delete data.
+          note metadata are readable. Online uses the cache first at startup. Reopening Online within 10 minutes does not automatically contact GitHub. The
+          10-minute interval determines when to check for updates, not when to delete data.
         </p>
         <p>
           Display settings and sort preferences are stored locally. To prevent a flash of color when the home page opens, Online also stores a low-resolution
@@ -114,11 +120,15 @@
         </p>
         <h2>Language preference sync</h2>
         <p>
-          Firstlight syncs your language choice (System, 中文 or English) and its update time in plain text in a separate file,
-          <code>firstlight.language.json</code>, in the same Secret Gist. System uses the preferred language reported by each browser to select Simplified
-          Chinese or English. Online writes only to that language file, and only when you explicitly change the app language while connected. It never writes
-          bookmarks, Notes, other settings or the full snapshot to GitHub. Switching languages on the Help or Privacy Policy page does not change app settings
-          or contact GitHub.
+          The extension saves and uploads your language preference with other display settings. The <code>config.language</code> field in
+          <code>firstlight.json</code> records System (<code>auto</code>), 中文 (<code>zh</code>) or English (<code>en</code>) in plain text. Older settings
+          without this field default to System, which uses each browser’s preferred language to select Simplified Chinese or English. The extension does not
+          write a separate language file or delete the old one.
+        </p>
+        <p>
+          The Online web app reads your Gist but never writes to it, including in Safari. Language changes take effect immediately on this device only.
+          Background updates apply only display settings that changed in the Gist. When REFRESH NOW succeeds, Online applies the language and all other display
+          settings from the Gist. Switching languages on the Help or Privacy Policy page does not change app settings or contact GitHub.
         </p>
         <h2>Other services</h2>
         <p>
@@ -141,8 +151,8 @@
         <h2>Security limits and contact</h2>
         <p>
           Persistent local storage and downloaded originals are not encrypted. The Gist link alone cannot decrypt current note bodies, but it lets anyone read
-          note titles, IDs, timestamps, bookmarks, settings, the language preference and old plain-text revisions. A leaked token exposes note bodies. GitHub
-          receives the token for authentication, so this scheme does not keep Notes secret from GitHub.
+          note titles, IDs, timestamps, bookmarks, settings (including language preference) and old plain-text revisions. A leaked token exposes note bodies.
+          GitHub receives the token for authentication, so this scheme does not keep Notes secret from GitHub.
         </p>
         <p>
           When you change tokens, the extension temporarily keeps the credentials it needs for migration. Each follows its own session or remember setting.

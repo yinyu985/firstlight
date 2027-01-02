@@ -1369,9 +1369,6 @@ a:focus-visible,
   outline: 2px solid var(--theme-color);
   outline-offset: 1px;
 }
-.sync-section-title + .settings-help[role="alert"] {
-  margin: 0 0 6px;
-}
 .parameter-copy {
   min-width: 0;
   overflow-wrap: anywhere;

@@ -6,6 +6,7 @@ import {
   type DynamicEffect,
   type DynamicEffectParameters
 } from "./dynamicEffects";
+import { normalizeLanguage, type LanguagePreference } from "./language";
 export type { DynamicEffect, DynamicEffectParameters } from "./dynamicEffects";
 export const SNAPSHOT_SCHEMA_VERSION = 2 as const;
 export const SETTINGS_VERSION = 1 as const;
@@ -74,6 +75,7 @@ export interface BookmarkItem {
 }
 
 export interface SyncedSettings {
+  language: LanguagePreference;
   openTarget: OpenTarget;
   background: Background;
   dynamicEffectProfiles?: DynamicEffectProfiles;
@@ -149,6 +151,7 @@ export function createDiffId(source: "remote", leftHash: string, rightHash: stri
 }
 
 export const DEFAULT_SETTINGS: SyncedSettings = {
+  language: "auto",
   openTarget: "new-tab",
   background: {
     type: "gradient",
@@ -291,6 +294,7 @@ export function normalizeSettings(input: unknown): SyncedSettings {
   const hoverStyle = features.hoverStyle;
   const themeMode = features.themeMode;
   return {
+    language: normalizeLanguage(settings.language),
     openTarget: settings.openTarget === "current-tab" || settings.openTarget === "new-tab" ? settings.openTarget : DEFAULT_SETTINGS.openTarget,
     background,
     dynamicEffectProfiles: Object.fromEntries(

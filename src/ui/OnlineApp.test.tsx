@@ -136,6 +136,36 @@ describe("Online display settings refresh", () => {
   const mobile = { ...DEFAULT_SETTINGS, foreground: { ...DEFAULT_SETTINGS.foreground, fontSize: 19 }, clockPosition: "right" as const };
   const refresh = () => click(document.querySelector<HTMLButtonElement>(".sync-actions-readonly button")!);
 
+  it("keeps language local until manual refresh, ignoring the obsolete preference and its timestamp", async () => {
+    localStorage.setItem("firstlight.online.token", "valid-test-token");
+    localStorage.setItem("firstlight.language.v1", JSON.stringify({ preference: "zh", updatedAt: Number.MAX_SAFE_INTEGER, gistId: "a" }));
+    cacheSnapshot();
+    mounted = await mountUi(<OnlineApp />);
+    await click(control("Open settings"));
+    await click(document.querySelector<HTMLButtonElement>('.language-settings button[lang="zh-CN"]')!);
+    await act(async () => window.dispatchEvent(new Event("pagehide")));
+    expect(JSON.parse(localStorage.getItem(key)!).language).toBe("zh");
+    expect(document.documentElement.lang).toBe("zh-CN");
+    expect(gistCalls.discover).toBe(0);
+    expect(gistCalls.read).toBe(0);
+    gistCalls.settings = { ...DEFAULT_SETTINGS, language: "en" };
+    await refresh();
+    expect(document.documentElement.lang).toBe("en");
+    expect(document.querySelector('.language-settings button[lang="en"]')?.getAttribute("aria-pressed")).toBe("true");
+    expect(localStorage.getItem(key)).toBeNull();
+  });
+
+  it.each(["auto", "en"] as const)("background refresh only replaces a phone language when the desktop choice changed to %s", async (language) => {
+    localStorage.setItem("firstlight.online.token", "valid-test-token");
+    localStorage.setItem(key, JSON.stringify({ ...mobile, language: "zh" }));
+    cacheSnapshot("Older revision", Date.now() - ONLINE_CACHE_TTL_MS);
+    gistCalls.settings = { ...DEFAULT_SETTINGS, language, clockPosition: "center" };
+    mounted = await mountUi(<OnlineApp />);
+    expect(document.documentElement.lang).toBe(language === "auto" ? "zh-CN" : "en");
+    expect(document.querySelector(".clock-center")).not.toBeNull();
+    expect(JSON.parse(localStorage.getItem(key)!).foreground.fontSize).toBe(19);
+  });
+
   it("uses the verified PC config on explicit refresh even when the timestamp and cached config already match", async () => {
     localStorage.setItem("firstlight.online.token", "valid-test-token");
     localStorage.setItem(key, JSON.stringify(mobile));

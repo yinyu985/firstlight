@@ -62,11 +62,11 @@ Firstlight 是一个极简的新标签页，提供两个运行端：
 ### 2.4 Gist
 
 - Gist 保存完整的 Firstlight 远程快照。
-- 每个 Firstlight Gist 只有一个状态文件，固定命名为 `firstlight.json`；书签、设置、Notes 等所有文本状态在同一个原子快照中读写。
+- Firstlight 只使用 `firstlight.json` 作为 Gist 状态文件；书签、设置、Notes 等所有文本状态在同一个原子快照中读写。旧版语言文件不再读写，也不删除。
 - 所有可序列化为文本的用户状态都可以进入快照，包括书签、打开行为、背景设置，以及未来的纯文本记事本内容。
 - 图片、Blob、Object URL、本地缓存和 token 不进入快照。
 - 扩展只有在用户明确保存 token、且自动发现或创建远端快照成功后，才会在 Chrome Bookmarks 或已同步设置发生变化后以 10 秒尾端防抖上传完整快照：每次新改动都重新开始 10 秒计时，只有连续 10 秒没有任何改动才发起一次请求。没有 token 时，任何本地改动都不得显示“上传中”。
-- Online 只能读取和展示 Gist 快照，不能上传或修改 Chrome Bookmarks。唯一允许的远端写入是用户主动切换界面语言时更新同一个 Secret Gist 中独立的 `firstlight.language.json`。
+- Online（包括 Safari）只读取和展示 Gist 快照，不写入 Gist，也不修改 Chrome Bookmarks。
 - 用户界面只要求输入 GitHub token，不存在“配置 Gist”这一步，也不展示 Gist ID、候选列表或 `TOKEN ONLY` 等内部连接状态。扩展保存 token 后自动查找带有 Firstlight 标识和 `firstlight.json` 的 Secret Gist；不存在则立即用当前快照创建。历史原因出现多个候选时自动绑定 GitHub `updated_at` 最新的一份。绑定后的 Gist ID 仅作为本地实现元数据保存。Online 只查找，不创建。
 - 创建 Gist、读取 Gist、上传和下载都使用 GitHub API 直连。
 - 不使用原 Bonjourr 的 API、代理或后端。
@@ -88,7 +88,7 @@ Chrome Bookmarks / 已同步设置
 1. Chrome Bookmarks：本地书签的唯一真相。
 2. Gist：远程完整快照，不是实时数据库。
 3. 扩展本地状态：使用 `chrome.storage.local` 保存 Gist ID、同步基线、最近 3 份恢复点、未完成恢复事务、待上传任务、临时 UI 状态、Notes 和当前生效设置。Notes、待处理 Diff、恢复点独立于连接元数据存储，状态变化不得重复序列化未变的大对象；消息通知只传变化字段。新连接的 token 默认放在 `chrome.storage.session`，只有显式勾选记住才持久保存；旧版已保存 token 保持原来的持久化选择。token、Gist ID、同步基线、恢复点、恢复事务、待上传任务和临时 UI 状态不进入 Gist。扩展不使用 `chrome.storage.sync`，也不保存可替代 Chrome Bookmarks 的长期书签副本。
-4. Online 本地状态：token 默认使用标签页 `sessionStorage`，只有用户显式勾选记住才写入 `localStorage`；断开连接清除两处凭证。显示配置和排序偏好保存在本地。首次读取 Gist 时以远端 `config` 为默认显示配置。本机调整只在本地生效；后台刷新按前后两份快照的配置差异更新，保留远端未改动的本机选项。除了独立同步的语言偏好，不得上传或改写 Gist。替换连接一旦开始不得继续显示旧账号的快照；失败时保持明确的未连接/错误状态。
+4. Online 本地状态：token 默认使用标签页 `sessionStorage`，只有用户显式勾选记住才写入 `localStorage`；断开连接清除两处凭证。显示配置和排序偏好保存在本地。首次读取 Gist 时以远端 `config` 为默认显示配置。语言等显示设置的调整立即在本机生效，不写入 Gist。后台刷新仅应用前后两份远端快照中有变化的字段，其余保留本机选择。替换连接一旦开始不得继续显示旧账号的快照；失败时保持明确的未连接/错误状态。
 
 ## 4. 同步语义
 
@@ -172,9 +172,10 @@ Firstlight MVP 面向同一用户在不同地点交替使用设备的场景，�
 - Chrome 书签 ID 是浏览器本地实现细节，不进入跨设备身份判断、内容哈希或恢复验证；恢复后使用 Chrome 重新分配的 ID。
 - 远程快照保留父子关系、文件夹标题、书签标题、URL 和顺序信息。
 - Chrome Bookmarks 返回的书签 URL 必须作为不透明文本原样进入快照和恢复流程，包括但不限于 `https:`、`http:`、`javascript:`、`data:`、`file:`、`chrome:` 和自定义协议；不得因协议未知而删除、改写或截断。
-- `firstlight.json` 为固定 JSON 结构的快照文件：顶层只包含 `schemaVersion`、`settingsVersion`、东八区 `updatedAt`、`config`、`bookmarks` 和 `notes`。`config` 统一包含 `openTarget`、`background`、`dynamicEffectProfiles`、`foreground`、`layout`、`clockPosition` 与 `features`；`layout` 固定包含 `rows`、`columns` 与 `bookmarkAlignment`。`notes` 为笔记数组，每条固定包含 `id`、`name`、`content`、`createtime` 和 `updatetime`。全部时间字段必须使用带毫秒的 ISO 8601 `+08:00` 偏移格式，不使用 `Z`，并验证实际日历日期，拒绝不存在的日期。
+- `firstlight.json` 为固定 JSON 结构的快照文件：顶层只包含 `schemaVersion`、`settingsVersion`、东八区 `updatedAt`、`config`、`bookmarks` 和 `notes`。`config` 统一包含 `language`、`openTarget`、`background`、`dynamicEffectProfiles`、`foreground`、`layout`、`clockPosition` 与 `features`；`layout` 固定包含 `rows`、`columns` 与 `bookmarkAlignment`。`notes` 为笔记数组，每条固定包含 `id`、`name`、`content`、`createtime` 和 `updatetime`。全部时间字段必须使用带毫秒的 ISO 8601 `+08:00` 偏移格式，不使用 `Z`，并验证实际日历日期，拒绝不存在的日期。
+- `config.language` 取值为 `auto`、`zh` 或 `en`。旧配置缺少该字段时按 `auto` 读取。仅计算语义哈希时省略默认值 `auto`，以兼容旧版同步基线和恢复点；`zh` 和 `en` 参与哈希。
 - 当前快照 Schema 为 2，设置版本为 1。`schemaVersion` 与 `settingsVersion` 必须和当前版本完全一致，低于或高于当前值都拒绝，不提供跨版本升级、降级或兼容读取。
-- 快照字段不仅结构固定，序列化顺序也固定：顶层为 `schemaVersion → settingsVersion → updatedAt → config → bookmarks → notes`；`config` 为 `openTarget → background → dynamicEffectProfiles → foreground → layout → clockPosition → features`；Notes、各子配置和书签节点也按定义顺序重建。读取、写入、上传、下载、哈希和 Diff 展示都必须经过同一个 canonical 快照函数，不得使用设置对象当时的 JavaScript 插入顺序。纯字段顺序变化不得产生 Diff 噪音。
+- 快照字段不仅结构固定，序列化顺序也固定：顶层为 `schemaVersion → settingsVersion → updatedAt → config → bookmarks → notes`；`config` 为 `language → openTarget → background → dynamicEffectProfiles → foreground → layout → clockPosition → features`；Notes、各子配置和书签节点也按定义顺序重建。读取、写入、上传、下载、哈希和 Diff 展示都必须经过同一个 canonical 快照函数，不得使用设置对象当时的 JavaScript 插入顺序。纯字段顺序变化不得产生 Diff 噪音。
 - 同名文件夹必须允许同时存在。
 - 重复 URL 必须允许同时存在。
 - URL 和单独的文件夹标题都不能作为唯一键；比较的是包含重复项和顺序的完整书签栏树内容。
@@ -240,7 +241,7 @@ Firstlight MVP 面向同一用户在不同地点交替使用设备的场景，�
 
 #### 4.5.4 格式边界与 token 更换
 
-- 自动读取与后台同步不兼容历史配置、旧明文 Notes 或旧加密封装，仅支持本节当前远端格式及第 4.4 节当前业务 Schema。遇到旧格式明确拒绝，不当成空数据覆盖；本地 Notes 原文保持不变。唯一升级入口是用户显式执行 `UPLOAD`：客户端可读取并严格校验当前业务 Schema 的旧明文 Notes，在同一次操作内重新确认目标 Gist 后，用本机完整快照覆盖并按当前格式加密回读。未知加密封装、损坏数据及自动上传不得走此入口。
+- 自动读取与后台同步仅支持本节当前远端格式及第 4.4 节当前业务 Schema。除允许缺少 `config.language` 外，不兼容历史配置、旧明文 Notes 或旧加密封装。遇到旧格式明确拒绝，不当成空数据覆盖；本地 Notes 原文保持不变。唯一升级入口是用户显式执行 `UPLOAD`：客户端可读取并严格校验当前业务 Schema 的旧明文 Notes，在同一次操作内重新确认目标 Gist 后，用本机完整快照覆盖并按当前格式加密回读。未知加密封装、损坏数据及自动上传不得走此入口。
 - 原 Gist 的历史版本可能仍有明文；覆盖当前文件不能清除历史。本次不自动删除 Gist 或历史记录，也不声称旧版本已经获得加密保护。
 - 启用新格式写入前，应先让 Online 和各使用设备具备新格式读取能力。旧客户端无法读取新封装，不支持通过自动写回明文来兼容旧版。
 - 保存相同 token 或仅调整“记住 token”时，不重新加密远端。
@@ -264,11 +265,11 @@ Firstlight MVP 面向同一用户在不同地点交替使用设备的场景，�
 
 - Online 没有 Chrome Bookmarks API，因此不能声称自己“同步 Chrome 书签”。它只展示 Gist 中最近一次快照。
 - Online 不得把空书签列表上传回 Gist。
-- Online 不写入远端快照、不操作 Chrome 书签、不编辑 Notes；背景、前景、主题、Clock、Search、Home Grid、Bookmark alignment 与 Open target 等显示配置必须可以在 Online 设置界面调整并仅保存于当前浏览器本地。
+- Online 不写入 Gist、不操作 Chrome 书签、不编辑 Notes；语言、背景、前景、主题、Clock、Search、Home Grid、Bookmark alignment 与 Open target 等显示配置必须可以在 Online 设置界面调整并仅保存于当前浏览器本地。
 - Online 找不到对应 Gist 时安静显示空状态；不创建 Gist，不显示要求初始化的提示。
 - Online 不提供书签编辑、拖拽、排序或恢复操作。
 - Online 不缓存 GitHub API 的授权响应。仅保存验证通过的 `firstlight.json` 文件、来源和检查时间；Notes 正文保持密文，缓存通过当前 Token 解密校验后才能显示。缓存与 Token 使用相同存储范围，断开或更换连接时清除。
-- 打开或切回页面时优先展示缓存。10 分钟内不自动请求 GitHub，超时则后台发现最新 Gist；仅在 ID 或 `updated_at` 改变时重新下载。查无结果也缓存 10 分钟。记住连接时通过 Web Locks 合并并发检查。失败保留可用快照，自动重试至少等 1 分钟并遵守限流时间。不定时轮询。SYNC → REFRESH NOW 不受缓存有效期和更新时间限制，完整读取并验证成功后使用远端显示配置，清除点击前的本地覆盖，保留请求期间的新编辑。请求失败、未找到快照或配置损坏时不得清除本地设置。
+- 打开或切回页面时优先展示缓存。10 分钟内不自动请求 GitHub，超时则后台发现最新 Gist；仅在 ID 或 `updated_at` 改变时重新下载。查无结果也缓存 10 分钟。记住连接时通过 Web Locks 合并并发检查。失败保留可用快照，自动重试至少等 1 分钟并遵守限流时间。不定时轮询。SYNC → REFRESH NOW（立即刷新）不受缓存有效期和更新时间限制，完整读取并验证成功后使用远端全部显示配置（含语言），清除点击前的本地覆盖，保留请求期间的新编辑。请求失败、未找到快照或配置损坏时不得清除本地设置。
 - Online 的 token 只保存在当前浏览器本地；帮助、错误和诊断信息必须脱敏。
 - Online 首版不使用自定义 Service Worker；如果未来需要离线缓存，只允许缓存同源静态 GET 资源。
 
@@ -363,7 +364,7 @@ Firstlight MVP 面向同一用户在不同地点交替使用设备的场景，�
 - 右下角设置齿轮默认完全透明，只在鼠标进入其固定热区或键盘聚焦时显示。设置抽屉关闭时不保留离屏抽屉节点；打开设置时，抽屉外点击区域保持透明，不向主页铺设黑色遮罩。
 - 设置抽屉允许滚轮和触控滚动，但不显示浏览器原生滚动条。窄屏或粗指针设备的关闭按钮靠右，使用透明背景和 44px 触控区域。Token 输入字号为 16px，键盘弹出和粘贴后输入框与保存按钮同排保持可见，不禁止用户手动缩放。
 - 设置首行提供「跟随系统 / 中文 / English」，英文界面对应「System / 中文 / English」。跟随系统沿用存储值 `auto`，按各设备浏览器报告的首选语言解析（`zh` 和 `zh-*` 用简体中文，其他用英语）。语言行不显示同步进度或错误，统一在设置底部的同步区显示。切换无需刷新，不重置输入或动效参数。主界面、可访问标签、动效、笔记、快照对比、内置状态和错误、帮助及隐私页面使用同一语言。书签、笔记正文、JSON 原文、外部错误原文及专有名称不翻译。
-- 界面语言是独立同步的配置，保存为同一 Secret Gist 下的 `firstlight.language.json`（`preference: auto | zh | en`，`updatedAt` 为毫秒时间戳），不改变旧快照的哈希，不单独触发快照 Diff。启动与刷新随已有的 Gist 请求读取，不轮询。主动切换时先本地生效，已连接则只 PATCH 语言文件并回读验证；失败提示重试。已有主快照不被语言操作改写，其他客户端下次读取时应用。
+- 扩展将界面语言与其他显示设置一起保存，按常规流程将 `config.language` 随 `firstlight.json` 上传，不单独写入。Online 切换语言仅在本机生效，刷新规则与其他显示设置相同。
 - 同类布尔设置统一使用与 Open Target 相同的 segmented control，不为搜索开关单独设计另一种 toggle 风格。
 - 设置抽屉建立唯一的控件长度单位：一个标准按钮为 64px。单按钮操作使用 1 单位；所有下拉框和两个选项的 segmented control 使用 2 单位加统一外框，共 132px；三个选项的 segmented control 使用 3 单位加统一外框，共 196px。下拉菜单展开后必须与触发器同宽，不得出现第四种任意宽度；若选项文字确实放不下，菜单改为同宽的单列垂直列表。Sync 的 `SAVE` 与 Chrome `IMPORT` 使用 1 单位；`UPLOAD / DIFF / OPEN` 操作区暂时保持独立布局。
 - 根层书签和文件夹不显示人为添加的序号；文件夹数量只显示数字，不附加无语义的斜杠。
@@ -427,7 +428,7 @@ Firstlight MVP 面向同一用户在不同地点交替使用设备的场景，�
 
 ### 10.1 Gist 快照保存什么
 
-已确认：快照保存 Chrome Bookmarks、书签打开位置、主题、背景颜色/渐变，以及未来加入的纯文本记事本内容。不保存 token、浏览器状态、缓存、远程元数据或调试信息。
+已确认：快照保存 Chrome Bookmarks、界面语言、书签打开位置、主题、背景颜色/渐变，以及未来加入的纯文本记事本内容。不保存 token、浏览器状态、缓存、远程元数据或调试信息。
 
 快照使用 UTF-8 JSON 文本。Firstlight 不设置 900 KiB 或其他低于平台边界的人为上传预算；上传时必须发送完整快照，绝不截断或静默丢弃书签。GitHub REST API 对单个 Gist 文件内联返回的内容上限是 1 MB；返回 `truncated: true` 时，Firstlight 必须通过 `raw_url` 获取完整内容。由于 GitHub 官方要求超过 10 MiB 的 Gist 文件通过 Git clone 获取，而扩展和静态 Online 无法直接执行 Git clone，Firstlight MVP 支持的单个 `firstlight.json` 最大为 10 MiB（按 UTF-8 字节计算）。超过时在上传前显示明确的平台限制错误，不创建、不更新 Gist，也不截断快照。
 

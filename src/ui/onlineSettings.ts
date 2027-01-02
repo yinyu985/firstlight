@@ -15,6 +15,7 @@ function applyFields<T extends object>(before: T, after: T, target: T): T {
 export function applySettingsChanges(before: SyncedSettings, after: SyncedSettings, target: SyncedSettings): SyncedSettings {
   const changed = (key: keyof SyncedSettings) => JSON.stringify(before[key]) !== JSON.stringify(after[key]);
   return canonicalSettings({
+    language: changed("language") ? after.language : target.language,
     openTarget: changed("openTarget") ? after.openTarget : target.openTarget,
     clockPosition: changed("clockPosition") ? after.clockPosition : target.clockPosition,
     background: changed("background") ? after.background : target.background,

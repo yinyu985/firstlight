@@ -12,6 +12,7 @@ import {
 } from "./model";
 import { getDynamicEffectSpeed, isDynamicEffect, normalizeDynamicEffect, normalizeDynamicParameters, normalizeDynamicSpeed } from "./dynamicEffects";
 import { isEastEightTimestamp } from "./timestamp";
+import { normalizeLanguage } from "./language";
 
 const encoder = new TextEncoder();
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
@@ -43,7 +44,11 @@ export async function sha256(value: string): Promise<string> {
 }
 
 export function snapshotHash(snapshot: Snapshot): Promise<string> {
-  return sha256(stableStringify(semanticSnapshot(snapshot)));
+  const semantic = semanticSnapshot(snapshot);
+  // Snapshots without config.language follow the system. Preserve their sync
+  // baselines and recovery hashes while still serializing config.language.
+  const { language, ...rest } = semantic.config;
+  return sha256(stableStringify(language === "auto" ? { ...semantic, config: rest } : semantic));
 }
 
 export function serializeSnapshot(snapshot: Snapshot): string {
@@ -344,6 +349,7 @@ export function validateSnapshot(input: unknown): Snapshot {
     settingsVersion: SETTINGS_VERSION,
     updatedAt: value.updatedAt,
     config: {
+      language: normalizeLanguage(config.language),
       openTarget: config.openTarget,
       background:
         background.type === "solid"
@@ -409,8 +415,11 @@ export function inspectSettings(raw: unknown): { settings: ReturnType<typeof nor
         inspect((before as Record<string, unknown>)[key], (after as Record<string, unknown>)[key], path ? `${path}.${key}` : key);
     } else fields.push(path || "config");
   };
-  if (!invalidRoot) inspect(raw, settings, "");
-  return { settings, repair: invalidRoot ? "reset" : stableStringify(raw) === stableStringify(settings) ? "none" : "fields", fields };
+  // A missing language is an older valid configuration, not a repair. Explicit
+  // invalid values still go through normal field-level diagnostics.
+  const original = !invalidRoot && !Object.hasOwn(raw, "language") ? { ...raw, language: "auto" } : raw;
+  if (!invalidRoot) inspect(original, settings, "");
+  return { settings, repair: invalidRoot ? "reset" : stableStringify(original) === stableStringify(settings) ? "none" : "fields", fields };
 }
 
 export function settingsRepairMessage(repair: SettingsRepair, fields: string[] = []): string | undefined {

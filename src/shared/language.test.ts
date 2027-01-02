@@ -1,59 +1,63 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GistClient } from "./gist";
-import { LANGUAGE_FILE } from "./language";
 import { DEFAULT_SETTINGS, GIST_DESCRIPTION, snapshotFrom } from "./model";
-import { encodeGistSnapshot } from "./notesEnvelope";
+import { decodeGistSnapshot, encodeGistSnapshot } from "./notesEnvelope";
 import { parseExtensionRequest } from "./requestValidation";
+import { inspectSettings, parseSnapshotWithDiagnostics, semanticSnapshot, sha256, snapshotHash, stableStringify } from "./snapshot";
 
 const token = "synthetic-language-fixture";
 const snapshot = snapshotFrom([{ title: "Keep me", url: "https://example.test" }], DEFAULT_SETTINGS);
-const content = await encodeGistSnapshot(snapshot, token);
-const language = { preference: "zh" as const, updatedAt: 123 };
-const files = { "firstlight.json": { content } };
-const gist = {
-  id: "fixture",
-  description: GIST_DESCRIPTION,
-  public: false,
-  html_url: "https://gist.github.com/fixture",
-  updated_at: "2026-10-01T10:00:00Z",
-  files
-};
+const gist = { id: "fixture", description: GIST_DESCRIPTION, public: false, html_url: "https://gist.github.com/fixture", updated_at: "2026-10-01T10:00:00Z" };
+
 afterEach(() => vi.restoreAllMocks());
 
-describe("isolated Gist language preference", () => {
-  it("patches only the preference and verifies it on an independent read", async () => {
-    const next = { ...gist, files: { ...files, [LANGUAGE_FILE]: { content: JSON.stringify(language) } } };
-    const fetchMock = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(Response.json(gist))
-      .mockResolvedValueOnce(Response.json(next))
-      .mockImplementation(async () => Response.json(next));
+describe("language in firstlight.json", () => {
+  it.each(["auto", "zh", "en"] as const)("round-trips config.language=%s in the normal encrypted snapshot", async (language) => {
+    const settings = { ...DEFAULT_SETTINGS, language };
+    const text = await encodeGistSnapshot({ ...snapshot, config: settings }, token);
+    expect(JSON.parse(text).config.language).toBe(language);
+    const result = await decodeGistSnapshot(text, token);
+    expect(result.settingsRepair).toBe("none");
+    expect(result.snapshot.config.language).toBe(language);
+  });
+
+  it("defaults missing language to System without invalidating old baselines or raising a repair", async () => {
+    const { language: _language, ...oldConfig } = snapshot.config;
+    const legacy = parseSnapshotWithDiagnostics(JSON.stringify({ ...snapshot, config: oldConfig }));
+    expect(legacy.settingsRepair).toBe("none");
+    expect(legacy.snapshot.config.language).toBe("auto");
+    const oldHash = await sha256(stableStringify({ ...semanticSnapshot(snapshot), config: oldConfig }));
+    expect(await snapshotHash(legacy.snapshot)).toBe(oldHash);
+    const hashes = await Promise.all(
+      (["auto", "zh", "en"] as const).map((language) => snapshotHash({ ...snapshot, config: { ...snapshot.config, language } }))
+    );
+    expect(new Set(hashes).size).toBe(3);
+  });
+
+  it("repairs unsupported preferences without changing the other settings", () => {
+    expect(inspectSettings({ ...snapshot.config, language: "ja" })).toEqual({ settings: snapshot.config, repair: "fields", fields: ["language"] });
+    expect(() => parseExtensionRequest({ type: "SAVE_LANGUAGE", setting: { preference: "en", updatedAt: 1 } })).toThrow();
+  });
+
+  it("creates and updates only the main file, ignoring any obsolete language file", async () => {
+    let content = "";
+    const writes: string[][] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      if (init?.body) {
+        const files = JSON.parse(String(init.body)).files;
+        writes.push(Object.keys(files));
+        content = files["firstlight.json"].content;
+      }
+      return Response.json({
+        ...gist,
+        files: { "firstlight.json": { content }, "firstlight.language.json": { content: JSON.stringify({ preference: "en", updatedAt: 9999999999999 }) } }
+      });
+    });
     const client = new GistClient(token);
-    await client.saveLanguage(gist.id, language);
-    expect(fetchMock.mock.calls.map(([, init]) => init?.method ?? "GET")).toEqual(["GET", "PATCH", "GET"]);
-    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({ files: { [LANGUAGE_FILE]: { content: JSON.stringify(language) } } });
-    expect(await client.read(gist.id)).toMatchObject({ language, snapshot });
-  });
-  it.each([
-    { public: true },
-    { description: "not our gist" },
-    { id: "other" },
-    { files: {} },
-    { files: { ...files, [LANGUAGE_FILE]: { content: "unrecognized" } } },
-    { files: { "firstlight.json": { content: "{}" } } }
-  ])("refuses to change unrelated or invalid files %#", async (invalid) => {
-    const mock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ ...gist, ...invalid }));
-    await expect(new GistClient(token).saveLanguage(gist.id, language)).rejects.toThrow();
-    expect(mock).toHaveBeenCalledTimes(1);
-    expect(mock.mock.calls[0][1]?.body).toBeUndefined();
-  });
-  it("does not claim success if the readback lacks the new preference", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json(gist));
-    await expect(new GistClient(token).saveLanguage(gist.id, language)).rejects.toThrow(/not confirmed/);
-  });
-  it("rejects unsupported languages at the message boundary", () => {
-    for (const preference of ["ko", "ja", "", null])
-      expect(() => parseExtensionRequest({ type: "SAVE_LANGUAGE", setting: { ...language, preference } })).toThrow();
-    expect(parseExtensionRequest({ type: "SAVE_LANGUAGE", setting: language })).toMatchObject({ setting: language });
+    const created = await client.create(snapshot);
+    expect(created.snapshot.config.language).toBe("auto");
+    const updated = await client.update(gist.id, { ...snapshot, config: { ...snapshot.config, language: "zh" } }, created);
+    expect(updated.snapshot.config.language).toBe("zh");
+    expect(writes).toEqual([["firstlight.json"], ["firstlight.json"]]);
   });
 });

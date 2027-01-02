@@ -5,7 +5,7 @@ import { AppShell } from "./AppShell";
 import { applyStatePatch, type StatePatch } from "../shared/statePatch";
 import { clearPendingNotes, keepPendingNotes, readPendingNotes } from "./notes/pendingNotes";
 import { canRetrySave, SaveError } from "../shared/saveError";
-import { startupLanguage } from "./i18n";
+import { EXTENSION_SETTINGS_KEY as SETTINGS_CACHE_KEY, startupLanguage } from "./i18n";
 import { localizeMessage } from "./messageTranslations";
 
 let serverState: AppState | undefined;
@@ -23,8 +23,6 @@ async function request(message: ExtensionRequest): Promise<AppState> {
   if (!response.ok || !serverState) throw new SaveError(response.error ?? "The extension service returned no state", response.retryable !== false);
   return serverState;
 }
-
-const SETTINGS_CACHE_KEY = "firstlight.extension.settings-cache";
 
 function readCachedSettings(): SyncedSettings | undefined {
   try {
@@ -349,7 +347,6 @@ export function ExtensionApp() {
       openSetupOnLaunch={state.openSetupOnLaunch}
       onOpenBookmark={openBookmark}
       onSaveSettings={saveSettings}
-      onSaveLanguage={async (setting, gistId) => acceptState(await request({ type: "SAVE_LANGUAGE", setting, gistId }))}
       onImportBookmarks={() => void act({ type: "IMPORT_BOOKMARKS" })}
       onSaveToken={(token, rememberToken) => void act({ type: "SAVE_TOKEN", token, rememberToken })}
       onUpload={() => void actAfterSettings({ type: "UPLOAD_NOW" })}

@@ -94,12 +94,22 @@ describe("canonical snapshot order", () => {
       },
       foreground: { fontSize: DEFAULT_SETTINGS.foreground.fontSize, color: DEFAULT_SETTINGS.foreground.color },
       background: { angle: 145, to: "#13242a", from: "#070b12", type: "gradient" as const },
-      openTarget: DEFAULT_SETTINGS.openTarget
+      openTarget: DEFAULT_SETTINGS.openTarget,
+      language: DEFAULT_SETTINGS.language
     };
     const snapshot = snapshotFrom([{ url: "https://example.com", title: "Example" }], scrambled);
 
     expect(Object.keys(snapshot)).toEqual(["schemaVersion", "settingsVersion", "updatedAt", "config", "bookmarks", "notes"]);
-    expect(Object.keys(snapshot.config)).toEqual(["openTarget", "background", "dynamicEffectProfiles", "foreground", "layout", "clockPosition", "features"]);
+    expect(Object.keys(snapshot.config)).toEqual([
+      "language",
+      "openTarget",
+      "background",
+      "dynamicEffectProfiles",
+      "foreground",
+      "layout",
+      "clockPosition",
+      "features"
+    ]);
     expect(Object.keys(snapshot.config.background)).toEqual(["type", "from", "to", "angle"]);
     expect(Object.keys(snapshot.config.foreground)).toEqual(["color", "fontSize"]);
     expect(Object.keys(snapshot.config.layout)).toEqual(["rows", "columns", "bookmarkAlignment"]);

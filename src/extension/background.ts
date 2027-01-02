@@ -208,7 +208,6 @@ async function refreshPendingDiffLeft(local = currentSnapshot()): Promise<void> 
 function appState(): AppState {
   return {
     target: "extension",
-    language: memory.language,
     bookmarks,
     notes: memory.notes,
     settings: currentSettings(),
@@ -281,7 +280,6 @@ async function commitBaseline(snapshot: Snapshot, remote: RemoteSnapshot, comple
   const changedSinceUpload = (await snapshotHash(currentSnapshot())) !== localHash;
   await commitMemory({
     ...(completeRestore ? { restoreJournal: undefined } : {}),
-    language: remote.language ?? memory.language,
     bookmarkBarHash: await sha256(JSON.stringify(bookmarks)),
     baseline: { localHash, remoteHash, remoteUpdatedAt: remote.updatedAt },
     syncEnabled: true,
@@ -436,7 +434,7 @@ async function resolveGist(client: GistClient, create: boolean, beforeCreate?: (
   }
   if (!create) return undefined;
   await beforeCreate?.();
-  return client.create(validateSnapshot(currentSnapshot()), memory.language);
+  return client.create(validateSnapshot(currentSnapshot()));
 }
 
 async function saveToken(input: string, rememberToken: boolean): Promise<void> {
@@ -477,7 +475,7 @@ async function saveToken(input: string, rememberToken: boolean): Promise<void> {
               );
             });
           }
-        } else remote = await client.create(validateSnapshot(currentSnapshot()), memory.language);
+        } else remote = await client.create(validateSnapshot(currentSnapshot()));
       }
     }
     cancelScheduledUpload(true);
@@ -488,7 +486,6 @@ async function saveToken(input: string, rememberToken: boolean): Promise<void> {
         tokenMigration: undefined,
         gistId: remote?.gistId,
         gistUrl: remote?.htmlUrl,
-        language: remote?.language ?? memory.language,
         baseline: undefined,
         syncEnabled: false,
         pendingDiff: undefined,
@@ -525,7 +522,6 @@ async function checkRemoteOnStartup(createIfMissing = false, suppliedRemote?: Re
       return;
     }
     await queueLocal(async () => {
-      if (remote.language) memory.language = remote.language;
       const local = validateSnapshot(currentSnapshot());
       const [localHash, remoteHash] = await Promise.all([snapshotHash(local), snapshotHash(remote.snapshot)]);
       if (localHash !== remoteHash) {
@@ -750,7 +746,6 @@ async function compareRemote(): Promise<void> {
     const remote = await resolveGist(client, false);
     if (!remote) throw new Error("No remote snapshot found");
     await queueLocal(async () => {
-      if (remote.language) memory.language = remote.language;
       bookmarks = await readBookmarks();
       const local = validateSnapshot(currentSnapshot());
       const [localHash, remoteHash] = await Promise.all([snapshotHash(local), snapshotHash(remote.snapshot)]);
@@ -990,8 +985,16 @@ async function initialize(): Promise<void> {
   pendingDiffReady = !repository.pendingDiffDeferred;
   const startupSession = await chrome.storage.session.get([STARTUP_SESSION_KEY]);
   startupRemoteCheckRequested = startupSession[STARTUP_SESSION_KEY] === true;
-  let memoryChanged = false;
+  // Fold the old extension-only metadata into settings once, without writing
+  // to GitHub on startup. A preference already in settings is authoritative.
+  const legacy = memory as StoredState & { language?: { preference?: unknown } };
+  let memoryChanged = Object.hasOwn(legacy, "language") || memory.settings?.language === undefined;
+  const oldPreference = legacy.language?.preference;
+  delete legacy.language;
   const normalizedSettings = normalizeStoredSettings(memory.settings);
+  if (memory.settings?.language === undefined && (oldPreference === "zh" || oldPreference === "en")) {
+    normalizedSettings.settings.language = oldPreference;
+  }
   memory.settings = normalizedSettings.settings;
   memoryChanged ||= normalizedSettings.changed;
   if (memory.settingsVersion !== SETTINGS_VERSION) {
@@ -1144,17 +1147,6 @@ async function handle(request: ExtensionRequest): Promise<AppState> {
   switch (request.type) {
     case "GET_STATE":
       break;
-    case "SAVE_LANGUAGE": {
-      if (request.gistId && request.gistId !== memory.gistId)
-        throw new HandledOperationError("The Gist connection changed. Compare local and remote data again.");
-      await queueLocal(() => commitMemory({ language: request.setting }));
-      broadcast();
-      if (request.gistId) {
-        const client = await connectedClient();
-        await client.saveLanguage(request.gistId, request.setting);
-      }
-      break;
-    }
     case "SAVE_SETTINGS":
       await saveLocalData({ settings: settingsFromSnapshot(validateSnapshot(snapshotFrom([], request.settings, []))) });
       break;

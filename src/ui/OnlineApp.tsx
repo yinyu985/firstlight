@@ -18,11 +18,10 @@ import {
 } from "./onlineCache";
 import { readOnlineToken, saveOnlineToken, TOKEN_KEY } from "./tokenStorage";
 import { clearSilkPoster } from "./silkPoster";
-import { startupLanguage } from "./i18n";
+import { ONLINE_SETTINGS_KEY as SETTINGS_KEY, startupLanguage } from "./i18n";
 import { localizeMessage } from "./messageTranslations";
 import { applySettingsChanges } from "./onlineSettings";
 
-const SETTINGS_KEY = "firstlight.online.settings";
 const EMPTY_MESSAGE = "No Firstlight Gist found";
 
 function readStorage(key: string): string | undefined {
@@ -43,11 +42,14 @@ function writeStorage(key: string, value: string | undefined): boolean {
   }
 }
 
-function localSettings(): SyncedSettings | undefined {
-  const raw = readStorage(SETTINGS_KEY);
+function localSettings(language = DEFAULT_SETTINGS.language, raw = readStorage(SETTINGS_KEY)): SyncedSettings | undefined {
   if (!raw) return undefined;
   try {
-    return inspectSettings(JSON.parse(raw)).settings;
+    const parsed = JSON.parse(raw);
+    const { settings } = inspectSettings(parsed);
+    // A pre-migration settings object cannot represent a local language override.
+    if (parsed && !Object.hasOwn(parsed, "language")) settings.language = language;
+    return settings;
   } catch {
     return DEFAULT_SETTINGS;
   }
@@ -62,10 +64,9 @@ function onlineState(
 ): AppState {
   return {
     target: "online",
-    language: file?.language,
     bookmarks: snapshot?.bookmarks ?? [],
     notes: snapshot?.notes ?? [],
-    settings: localSettings() ?? snapshot?.config ?? DEFAULT_SETTINGS,
+    settings: localSettings(snapshot?.config.language) ?? snapshot?.config ?? DEFAULT_SETTINGS,
     sync: { phase: snapshot ? "synced" : "local-only", message, gistId: file?.gistId },
     openSetupOnLaunch: false,
     gistUrl: file?.gistUrl,
@@ -95,7 +96,7 @@ export function OnlineApp() {
   const connect = useCallback(async (input: string, remember: boolean, reason: "automatic" | "refresh" | "connect") => {
     const automatic = reason === "automatic";
     if (automatic && connectionAbort.current) return;
-    const settingsAtStart = pendingSettings.current ?? localSettings();
+    const settingsAtStart = pendingSettings.current ?? readStorage(SETTINGS_KEY);
     connectionAbort.current?.abort();
     const controller = new AbortController();
     const { signal } = controller;
@@ -177,7 +178,7 @@ export function OnlineApp() {
                 content = text;
               });
               if (!current()) return;
-              file = { gistId: remote.gistId, gistUrl: remote.htmlUrl, remoteUpdatedAt: remote.updatedAt, content, language: remote.language };
+              file = { gistId: remote.gistId, gistUrl: remote.htmlUrl, remoteUpdatedAt: remote.updatedAt, content };
               snapshot = remote.snapshot;
               downloaded = true;
               if (remote.settingsRepair) warning = settingsRepairMessage(remote.settingsRepair, remote.settingsRepairFields);
@@ -188,12 +189,13 @@ export function OnlineApp() {
           lastCheck.current = Date.now();
           const next = onlineState(token, remember, file ? "Remote snapshot / read only" : EMPTY_MESSAGE, file, snapshot);
           const previousConfig = cache?.snapshot?.config;
-          const local = pendingSettings.current ?? localSettings();
+          const local = pendingSettings.current ?? localSettings(previousConfig?.language);
           // Only a successful, verified file read can supersede a local override.
           // A cache hit, token save or failed request must not clear phone edits.
           if (downloaded && snapshot && local && !warning && (reason === "refresh" || (automatic && previousConfig))) {
             const desktop = snapshot.config;
-            const base = settingsAtStart ?? previousConfig ?? DEFAULT_SETTINGS;
+            const initial = typeof settingsAtStart === "string" ? localSettings(previousConfig?.language, settingsAtStart) : settingsAtStart;
+            const base = initial ?? previousConfig ?? DEFAULT_SETTINGS;
             const updated = reason === "refresh" || !previousConfig ? desktop : applySettingsChanges(previousConfig, desktop, base);
             // Edits made after clicking Refresh take precedence over the response.
             next.settings = applySettingsChanges(base, local, updated);
@@ -275,6 +277,11 @@ export function OnlineApp() {
       if (document.visibilityState === "visible" && (lastCheck.current === undefined || !isOnlineCacheFresh(lastCheck.current))) loadSaved();
     };
     const onStorage = (event: StorageEvent) => {
+      if (event.key === SETTINGS_KEY && event.newValue && !pendingSettings.current) {
+        const settings = localSettings();
+        if (settings) setState((current) => current && { ...current, settings });
+        return;
+      }
       if (event.key !== TOKEN_KEY && event.key !== CACHE_KEY && event.key !== null) return;
       const saved = readOnlineToken();
       if (saved.token && !saved.remember) return;
@@ -350,12 +357,6 @@ export function OnlineApp() {
       error={[error, settingsError].filter(Boolean).join("\n") || undefined}
       onOpenBookmark={openBookmark}
       onSaveSettings={saveSettings}
-      onSaveLanguage={async (setting, gistId) => {
-        if (!gistId || !state.token) return;
-        if (state.token !== readOnlineToken().token) throw new Error("The Gist connection changed. Compare local and remote data again.");
-        await new GistClient(state.token).saveLanguage(gistId, setting);
-        setState((previous) => (previous?.token === state.token && previous?.sync.gistId === gistId ? { ...previous, language: setting } : previous));
-      }}
       onSaveToken={(token, remember) => void connect(token, remember, "connect")}
       onRefresh={state.tokenConfigured ? () => void connect(state.token!, Boolean(state.rememberToken), "refresh") : undefined}
     />

@@ -12,7 +12,6 @@ import type {
 } from "./model";
 
 export interface AppState {
-  language?: import("./language").LanguageSetting;
   target: "extension" | "online";
   bookmarks: BookmarkItem[];
   notes?: SyncNote[];
@@ -30,7 +29,6 @@ export interface AppState {
 export type ExtensionRequest = (
   | { type: "GET_STATE" }
   | { type: "SAVE_SETTINGS"; settings: SyncedSettings }
-  | { type: "SAVE_LANGUAGE"; setting: import("./language").LanguageSetting; gistId?: string }
   | { type: "SAVE_TOKEN"; token: string; rememberToken?: boolean }
   | { type: "SAVE_NOTES"; notes: SyncNote[] }
   | { type: "UPLOAD_NOW" }
@@ -51,7 +49,6 @@ export interface ExtensionResponse {
 }
 
 export interface StoredState {
-  language?: import("./language").LanguageSetting;
   settingsVersion?: number;
   syncEnabled?: boolean;
   token?: string;
