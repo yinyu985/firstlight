@@ -413,7 +413,7 @@ async function connectedClient(): Promise<GistClient> {
   return new GistClient(memory.token);
 }
 
-async function resolveGist(client: GistClient, create: boolean, beforeCreate?: () => Promise<void>): Promise<RemoteSnapshot | undefined> {
+async function resolveGist(client: GistClient): Promise<RemoteSnapshot | undefined> {
   if (memory.gistId) {
     try {
       return await client.read(memory.gistId);
@@ -427,14 +427,10 @@ async function resolveGist(client: GistClient, create: boolean, beforeCreate?: (
   }
   const found = await client.discover();
   const newest = found.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
-  if (newest) {
-    memory.gistId = newest.gistId;
-    await saveMemory();
-    return client.read(newest.gistId);
-  }
-  if (!create) return undefined;
-  await beforeCreate?.();
-  return client.create(validateSnapshot(currentSnapshot()));
+  if (!newest) return undefined;
+  memory.gistId = newest.gistId;
+  await saveMemory();
+  return client.read(newest.gistId);
 }
 
 async function saveToken(input: string, rememberToken: boolean): Promise<void> {
@@ -495,7 +491,7 @@ async function saveToken(input: string, rememberToken: boolean): Promise<void> {
     startupRemoteCheckRequested = false;
     await chrome.storage.session.set({ [STARTUP_SESSION_KEY]: false });
     if (remote) {
-      await checkRemoteOnStartup(false, remote);
+      await checkRemoteOnStartup(remote);
       await markStartupChecked();
     } else await setStatus({ phase: "local-only", message: "Local only" });
   } catch (error) {
@@ -506,17 +502,13 @@ async function saveToken(input: string, rememberToken: boolean): Promise<void> {
   }
 }
 
-async function checkRemoteOnStartup(createIfMissing = false, suppliedRemote?: RemoteSnapshot): Promise<void> {
+async function checkRemoteOnStartup(suppliedRemote?: RemoteSnapshot): Promise<void> {
   if (memory.restoreJournal) return;
   if (!memory.token) return;
   await setStatus({ phase: "discovering", message: "Checking remote…", gistId: memory.gistId });
   try {
     const client = await connectedClient();
-    const remote =
-      suppliedRemote ??
-      (await resolveGist(client, createIfMissing, async () => {
-        await setStatus({ phase: "uploading", message: "Creating remote snapshot…" });
-      }));
+    const remote = suppliedRemote ?? (await resolveGist(client));
     if (!remote) {
       await setStatus({ phase: "local-only", message: "Remote not configured" });
       return;
@@ -572,6 +564,14 @@ function scheduleStartupRemoteCheck(): void {
     });
 }
 
+async function finishUpload(local: Snapshot, remote: RemoteSnapshot): Promise<void> {
+  // Both create and update return an independently verified readback.
+  await establishBaseline(local, remote);
+  if (memory.sync?.phase !== "synced") return;
+  memory.sync = { ...memory.sync, message: "Uploaded to remote" };
+  await publishToast("Uploaded to remote");
+}
+
 async function upload(force = false, reviewed?: DiffPayload): Promise<void> {
   assertRestoreComplete();
   bookmarks = await readBookmarks();
@@ -582,13 +582,20 @@ async function upload(force = false, reviewed?: DiffPayload): Promise<void> {
     const client = await connectedClient();
     await setStatus({ phase: "uploading", message: memory.gistId ? "Uploading…" : "Creating remote snapshot…", gistId: memory.gistId });
     let remote: RemoteSnapshot | undefined;
+    let upgradingPlaintext = false;
     try {
-      remote = await resolveGist(client, true);
+      remote = await resolveGist(client);
     } catch (error) {
       if (!force || !(error instanceof UnsupportedNotesFormatError) || !memory.gistId) throw error;
       remote = await client.readForEncryptionUpgrade(memory.gistId);
+      upgradingPlaintext = true;
     }
-    if (!remote) return;
+    if (!remote) {
+      if (reviewed) throw new Error("The Gist connection changed. Compare local and remote data again.");
+      const created = await client.create(local);
+      await finishUpload(local, created);
+      return;
+    }
     const deferred = await queueLocal(async () => {
       bookmarks = await readBookmarks();
       const latest = validateSnapshot(currentSnapshot());
@@ -620,35 +627,26 @@ async function upload(force = false, reviewed?: DiffPayload): Promise<void> {
       }
     }
 
-    if (memory.baseline && !force) {
-      const decision = decideSyncWithRevision(localHash, remoteHash, memory.baseline.localHash, memory.baseline.remoteUpdatedAt, remote.updatedAt);
-      if (decision === "conflict" || decision === "restore") {
+    if (!upgradingPlaintext && localHash === remoteHash) {
+      await establishBaseline(local, remote);
+      if (force) await publishRemoteResult(remote, "Local and remote match");
+      return;
+    }
+
+    if (!force) {
+      const baseline = memory.baseline;
+      if (!baseline || decideSyncWithRevision(localHash, remoteHash, baseline.localHash, baseline.remoteUpdatedAt, remote.updatedAt) !== "upload") {
         cancelScheduledUpload(true);
         memory.pendingDiff = remoteDiff(local, remote, localHash, remoteHash);
         memory.gistUrl = remote.htmlUrl;
-        await setStatus({ phase: "conflict", message: "Remote changed. Choose a snapshot.", gistId: remote.gistId, remoteUpdatedAt: remote.updatedAt });
-        return;
-      }
-      if (decision === "idle" || decision === "adopt") {
-        await establishBaseline(local, remote);
-        return;
-      }
-    } else if (!memory.baseline && memory.gistId && !force) {
-      if (localHash !== remoteHash) {
-        cancelScheduledUpload(true);
-        memory.pendingDiff = remoteDiff(local, remote, localHash, remoteHash);
-        memory.gistUrl = remote.htmlUrl;
-        await setStatus({ phase: "conflict", message: "Choose the local or remote snapshot", gistId: remote.gistId, remoteUpdatedAt: remote.updatedAt });
+        const message = baseline ? "Remote changed. Choose a snapshot." : "Choose the local or remote snapshot";
+        await setStatus({ phase: "conflict", message, gistId: remote.gistId, remoteUpdatedAt: remote.updatedAt });
         return;
       }
     }
 
-    remote = await client.update(remote.gistId, local, remote);
-    const verifiedRemoteHash = await snapshotHash(remote.snapshot);
-    if (verifiedRemoteHash !== localHash) throw new Error("Remote verification failed after upload");
-    await establishBaseline(local, remote);
-    memory.sync = { ...memory.sync!, message: "Uploaded to remote" };
-    await publishToast("Uploaded to remote");
+    const updated = await client.update(remote.gistId, local, remote);
+    await finishUpload(local, updated);
   } catch (error) {
     if (isBadCredentials(error)) {
       await deactivateRemoteSync("Invalid GitHub token");
@@ -743,7 +741,7 @@ async function compareRemote(): Promise<void> {
   assertRestoreComplete();
   try {
     const client = await connectedClient();
-    const remote = await resolveGist(client, false);
+    const remote = await resolveGist(client);
     if (!remote) throw new Error("No remote snapshot found");
     await queueLocal(async () => {
       bookmarks = await readBookmarks();

@@ -429,6 +429,45 @@ describe("extension background integration", () => {
     expect(mock.getStored().notes).toEqual(state.notes);
     expect(gistMock.update).not.toHaveBeenCalled();
   });
+  it("recreates a deleted Gist once and skips unchanged manual uploads", async () => {
+    const local = snapshotFrom([], DEFAULT_SETTINGS, [], LOCAL_TIME);
+    const mock = chromeMock(await connectedState(local));
+    vi.stubGlobal("chrome", mock.api);
+    const replacement = { ...remote({ ...local, updatedAt: REMOTE_TIME }), gistId: "replacement", htmlUrl: "https://gist.github.com/replacement" };
+    gistMock.read.mockRejectedValueOnce(new GitHubError("Not Found", 404)).mockResolvedValue(replacement);
+    gistMock.create.mockImplementation(async (snapshot: Snapshot) => ({ ...replacement, snapshot }));
+    await import("./background");
+
+    const created = await sendRequest(mock.messageListeners[0], { type: "UPLOAD_NOW" });
+    expect(created.ok).toBe(true);
+    expect(gistMock.create).toHaveBeenCalledTimes(1);
+    expect(gistMock.update).not.toHaveBeenCalled();
+    expect(mock.getStored()).toMatchObject({ gistId: replacement.gistId, baseline: { remoteUpdatedAt: REMOTE_TIME }, sync: { phase: "synced" } });
+
+    const repeated = await sendRequest(mock.messageListeners[0], { type: "UPLOAD_NOW" });
+    expect(repeated.ok).toBe(true);
+    expect(gistMock.read).toHaveBeenLastCalledWith(replacement.gistId);
+    expect(gistMock.create).toHaveBeenCalledTimes(1);
+    expect(gistMock.update).not.toHaveBeenCalled();
+    expect(repeated.state?.toast?.message).toBe("Local and remote match");
+  });
+
+  it("does not PATCH a new Gist during automatic upload after a 404", async () => {
+    const state = await connectedState(snapshotFrom([], DEFAULT_SETTINGS, [], LOCAL_TIME));
+    state.pendingUpload = { dueAt: Date.now() - 1, attempts: 0 };
+    const mock = chromeMock(state, [{ title: "New", url: "https://new.test" }]);
+    vi.stubGlobal("chrome", mock.api);
+    gistMock.read.mockRejectedValue(new GitHubError("Not Found", 404));
+    gistMock.create.mockImplementation(async (snapshot: Snapshot) => remote(snapshot));
+    await import("./background");
+    await sendRequest(mock.messageListeners[0], { type: "GET_STATE" });
+    await flushImmediateTimers();
+    await vi.waitFor(() => expect(mock.getStored().pendingUpload).toBeUndefined());
+    expect(gistMock.create).toHaveBeenCalledTimes(1);
+    expect(gistMock.update).not.toHaveBeenCalled();
+    expect(mock.getStored().baseline?.localHash).toBe(await snapshotHash(gistMock.create.mock.calls[0][0]));
+  });
+
   it("upgrades legacy plaintext Notes only after an explicit upload", async () => {
     const local = snapshotFrom([], DEFAULT_SETTINGS, [], LOCAL_TIME);
     const mock = chromeMock(await connectedState(local));
@@ -469,19 +508,25 @@ describe("extension background integration", () => {
     await vi.waitFor(() => expect(mock.getStored().pendingUpload).toBeUndefined());
     expect(mock.getStored().baseline?.localHash).not.toBe(state.baseline!.localHash);
   });
-  it("retains edits and their pending upload when an older network write finishes", async () => {
+  it.each(["create", "update"])("retains edits and their pending upload when an older %s finishes", async (operation) => {
     const baseline = snapshotFrom([], DEFAULT_SETTINGS, [], LOCAL_TIME);
     const state = await connectedState(baseline);
     const mock = chromeMock(state, [{ title: "First upload", url: "https://first.test" }]);
     let finish!: () => void;
     let uploaded!: Snapshot;
-    gistMock.read.mockResolvedValue(remote(baseline));
-    gistMock.update.mockImplementation((_id: string, snapshot: Snapshot) => {
+    const write = (snapshot: Snapshot) => {
       uploaded = snapshot;
       return new Promise<RemoteSnapshot>((resolve) => {
         finish = () => resolve(remote(snapshot));
       });
-    });
+    };
+    if (operation === "create") {
+      gistMock.read.mockRejectedValue(new GitHubError("Not Found", 404));
+      gistMock.create.mockImplementation(write);
+    } else {
+      gistMock.read.mockResolvedValue(remote(baseline));
+      gistMock.update.mockImplementation((_id: string, snapshot: Snapshot) => write(snapshot));
+    }
     vi.stubGlobal("chrome", mock.api);
     await import("./background");
     const uploading = sendRequest(mock.messageListeners[0], { type: "UPLOAD_NOW" });
@@ -490,6 +535,7 @@ describe("extension background integration", () => {
     expect((await sendRequest(mock.messageListeners[0], { type: "SAVE_NOTES", notes })).ok).toBe(true);
     finish();
     expect((await uploading).ok).toBe(true);
+    expect(gistMock.create.mock.calls.length + gistMock.update.mock.calls.length).toBe(1);
     expect(mock.getStored().notes).toEqual(notes);
     expect(mock.getStored().baseline?.localHash).toBe(await snapshotHash(uploaded));
     expect(mock.getStored().pendingUpload).toBeDefined();
