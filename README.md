@@ -15,7 +15,7 @@
   <strong><a href="https://github.com/yinyu985/firstlight/releases/latest">下载</a></strong> ·
   <a href="#安装">安装</a> ·
   <a href="#数据与同步">数据与同步</a> ·
-  <a href="https://firstlight-online.pages.dev/">网页版</a> ·
+  <a href="https://yinyu985.github.io/firstlight/">网页版</a> ·
   <a href="https://github.com/yinyu985/firstlight/issues">反馈</a>
 </p>
 
@@ -30,7 +30,7 @@
 
 - **查找书签**：输入标题、网址或文件夹名，搜索所有层级的书签。没填标题时，Firstlight 会显示域名。
 - **记笔记**：在新标签页左下角打开笔记面板。扩展会自动保存内容，网页版可以查看和搜索。
-- **设为 Safari 主页**：先在扩展里[连接 Gist](#数据与同步)，再用同一个令牌连接[网页版](https://firstlight-online.pages.dev/)。在 Mac 上打开「Safari 浏览器 → 设置 → 通用」，把「主页」设为 `https://firstlight-online.pages.dev/`。Safari 原有书签不受影响。
+- **设为 Safari 主页**：先在扩展里[连接 Gist](#数据与同步)，再用同一个令牌连接[网页版](https://yinyu985.github.io/firstlight/)。在 Mac 上打开「Safari 浏览器 → 设置 → 通用」，把「主页」设为 `https://yinyu985.github.io/firstlight/`。Safari 原有书签不受影响。
 
 ## 个性化设置
 
@@ -60,7 +60,7 @@
 >
 > **不要分享令牌或 Gist 链接。** Gist 中只有笔记正文加密，书签、设置和笔记标题仍可直接读取。GitHub 会收到能解密笔记的令牌。只在可信设备上勾选记住令牌；换令牌时在扩展中直接保存新值，不要先清空旧值。
 
-[连接、迁移与恢复指南](https://firstlight-online.pages.dev/help.html?lang=zh) · [隐私政策](https://firstlight-online.pages.dev/privacy.html?lang=zh)
+[连接、迁移与恢复指南](https://yinyu985.github.io/firstlight/help.html?lang=zh) · [隐私政策](https://yinyu985.github.io/firstlight/privacy.html?lang=zh)
 
 <a id="本地开发"></a><a id="构建"></a><a id="测试"></a><a id="版本管理"></a><a id="online-部署"></a><a id="维护"></a>
 
