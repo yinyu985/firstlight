@@ -74,6 +74,7 @@ const messages: Record<string, string> = {
   "Another operation is still running": "另一项操作尚未完成",
 
   // Local settings, Notes and extension storage
+  "Another tab changed these notes. Review the saved versions.": "其他标签页修改了笔记，请检查保留的版本。",
   "Stored settings were invalid and were reset to safe defaults": "已保存的设置无效，已重置为安全的默认值",
   "Settings were reset to safe defaults.": "设置已重置为安全的默认值。",
   "Some stored settings were invalid and were repaired": "已修复部分无效的本地设置",

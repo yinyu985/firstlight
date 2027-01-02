@@ -102,7 +102,11 @@ test("starts the extension app", async () => {
     // large note; CDP bulk insertion is not the input-latency measurement.
     await page.evaluate(async () => {
       const { state } = await chrome.runtime.sendMessage({ type: "GET_STATE" });
-      await chrome.runtime.sendMessage({ type: "SAVE_NOTES", notes: [{ ...state.notes[0], content: ("Large note content ".repeat(60) + "\n").repeat(1000) }] });
+      await chrome.runtime.sendMessage({
+        type: "SAVE_NOTES",
+        base: state.notes,
+        notes: [{ ...state.notes[0], content: ("Large note content ".repeat(60) + "\n").repeat(1000) }]
+      });
     });
     await expect.poll(() => content.evaluate((node) => (node as HTMLTextAreaElement).value.length)).toBe(1_141_000);
     await content.focus();
@@ -210,6 +214,66 @@ test("switching tabs during a Notes edit cannot replay an old list on close", as
     await first.reload();
     await first.getByLabel("Open note panel").click();
     await expect(first.locator(".notes-item-title")).toHaveText(["Beta", "Alpha"]);
+  } finally {
+    await context.close();
+    await rm(profile, { recursive: true, force: true });
+  }
+});
+
+test("an out-of-date tab can add a note without reverting another tab's saved text", async () => {
+  const profile = await mkdtemp(join(tmpdir(), "firstlight-notes-overlap-"));
+  const context = await launchExtensionContext(profile, resolve(import.meta.dirname, "../dist/extension"));
+  try {
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+    const url = `chrome-extension://${new URL(worker.url()).host}/newtab.html`;
+    const a = context.pages()[0] ?? (await context.newPage());
+    await a.goto(url);
+    await expect(a.locator(".app")).toBeVisible();
+    await a.keyboard.press("Escape");
+    await a.getByLabel("Open note panel").click();
+    await a.getByLabel("Create new note").click();
+    await a.getByLabel("Note title").fill("Alpha");
+    await a.getByLabel("Note content").fill("Before");
+    const b = await context.newPage();
+    await b.goto(url);
+    await b.getByLabel("Open note panel").click();
+    await expect(b.getByLabel("Note content")).toHaveValue("Before");
+
+    // Hold B's first draft at the message boundary until A has saved. This
+    // makes the overlap independent of the machine's storage latency.
+    const gate = await b.evaluateHandle(() => {
+      const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+      let release!: () => void;
+      const wait = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let held = false;
+      Object.assign(chrome.runtime, {
+        sendMessage: async (request: { type: string }) => {
+          if (request.type === "SAVE_NOTES") {
+            held = true;
+            await wait;
+          }
+          return send(request);
+        }
+      });
+      return { release, held: () => held };
+    });
+    await b.getByLabel("Create new note").click();
+    await b.getByLabel("Note title").fill("Beta");
+    await expect.poll(() => gate.evaluate((g) => g.held())).toBe(true);
+    await a.getByLabel("Note content").fill("Latest from A");
+    await expect.poll(() => a.evaluate(async () => (await chrome.storage.local.get("firstlight.notes"))["firstlight.notes"][0].content)).toBe("Latest from A");
+    await gate.evaluate((g) => g.release());
+    await expect(a.locator(".notes-item")).toHaveCount(2);
+    await expect(a.getByLabel("Note content")).toHaveValue("Latest from A");
+    await b.locator(".notes-item").filter({ hasText: "Alpha" }).click();
+    await expect(b.getByLabel("Note content")).toHaveValue("Latest from A");
+    await b.reload();
+    await b.getByLabel("Open note panel").click();
+    await expect(b.locator(".notes-item")).toHaveCount(2);
+    await b.locator(".notes-item").filter({ hasText: "Alpha" }).click();
+    await expect(b.getByLabel("Note content")).toHaveValue("Latest from A");
   } finally {
     await context.close();
     await rm(profile, { recursive: true, force: true });

@@ -1,5 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { SyncNote } from "../../shared/model";
+import { sameNotes } from "../../shared/noteEdits";
 import { canRetrySave } from "../../shared/saveError";
 import type { Note, NoteSortMode } from "./types";
 import { clearNotesState, loadNotesState, saveNotesSortMode, saveNotesState, type StoredNotesState } from "./storage";
@@ -58,21 +59,6 @@ function toSyncNotes(notes: Note[]): SyncNote[] {
     payloads.set(notes, payload);
   }
   return payload;
-}
-
-function sameNotes(a: SyncNote[] | undefined, b: SyncNote[]): boolean {
-  return Boolean(
-    a &&
-    a.length === b.length &&
-    a.every(
-      (note, i) =>
-        note.id === b[i].id &&
-        note.name === b[i].name &&
-        note.content === b[i].content &&
-        note.createtime === b[i].createtime &&
-        note.updatetime === b[i].updatetime
-    )
-  );
 }
 
 function createNoteId(): string {
@@ -166,11 +152,11 @@ export function useNotes(options: UseNotesOptions = {}): NotesHook {
       const forcedReset = externalResetKey !== externalResetKeyRef.current;
       externalResetKeyRef.current = externalResetKey;
       if (sameNotes(initialNotesVersionRef.current, initialNotes) && !forcedReset) return;
-      initialNotesVersionRef.current = initialNotes;
       if (dirtyRef.current && !persistencePausedRef.current && !forcedReset) {
         setIsReady(true);
         return;
       }
+      initialNotesVersionRef.current = initialNotes;
       if (persistTimer.current !== null) {
         window.clearTimeout(persistTimer.current);
         persistTimer.current = null;
@@ -218,7 +204,7 @@ export function useNotes(options: UseNotesOptions = {}): NotesHook {
     selectedNoteIdRef.current = nextSelection;
     setSelectedNoteId(nextSelection);
     setIsReady(true);
-  }, [externalResetKey, initialNotes]);
+  }, [externalResetKey, initialNotes, persistenceRevision]);
 
   const deferredNotes = useDeferredValue(notes);
   const orderedNotes = useMemo(() => sortNotes(deferredNotes, sortMode), [deferredNotes, sortMode]);
@@ -251,6 +237,8 @@ export function useNotes(options: UseNotesOptions = {}): NotesHook {
         successfulSaveSequenceRef.current = sequence;
         savedNotesRef.current = version;
         dirtyRef.current = notesRef.current !== version;
+        // A worker response may also contain changes from another tab.
+        if (!dirtyRef.current && initialNotesRef.current !== initialNotesVersionRef.current) setPersistenceRevision((current) => current + 1);
       })
       .catch((cause) => {
         inFlightVersionsRef.current.delete(version);

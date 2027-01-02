@@ -1,3 +1,4 @@
+import { applyNoteEdits, sameNotes } from "../shared/noteEdits";
 import { GistClient, GitHubError, isRetryableGitHubError, normalizeGitHubToken, type RemoteSnapshot } from "../shared/gist";
 import {
   DEFAULT_SETTINGS,
@@ -78,8 +79,7 @@ function queueLocal<T>(task: () => Promise<T>): Promise<T> {
 }
 
 async function commitMemory(patch: Partial<StoredState>): Promise<void> {
-  await repository.save({ ...memory, ...patch });
-  Object.assign(memory, patch);
+  await repository.save(memory, patch);
 }
 
 async function markStartupChecked(): Promise<void> {
@@ -231,6 +231,7 @@ function appState(): AppState {
     // GET_STATE can arrive while the deferred snapshots are still being checked.
     diff: pendingDiffReady ? memory.pendingDiff : undefined,
     gistUrl: memory.gistUrl,
+    uploadTarget: repository.uploadTarget(memory.gistId),
     token: memory.token,
     rememberToken: memory.rememberToken,
     tokenConfigured: Boolean(memory.token),
@@ -247,11 +248,11 @@ function broadcast(): void {
 }
 
 async function setStatus(status: SyncStatus): Promise<void> {
-  memory.sync = status;
+  const patch: Partial<StoredState> = { sync: status };
   if (status.phase === "error" || status.phase === "conflict") {
-    memory.toast = { id: crypto.randomUUID(), message: status.message, expiresAt: Date.now() + 10_000 };
+    patch.toast = { id: crypto.randomUUID(), message: status.message, expiresAt: Date.now() + 10_000 };
   }
-  await saveMemory();
+  await commitMemory(patch);
   broadcast();
 }
 
@@ -334,15 +335,12 @@ async function prepareRestore(before: Snapshot, target: Snapshot, reason: Recove
     reason,
     snapshot: before
   };
-  memory.recoveryPoints = [point, ...(memory.recoveryPoints ?? [])].slice(0, 3);
-  memory.restoreJournal = {
-    recoveryPointId: point.id,
-    targetHash: await snapshotHash(target),
-    startedAt: point.createdAt
-  };
-  cancelScheduledUpload(true);
-  memory.sync = { phase: "restoring", message: "Restoring bookmarks…", gistId: memory.gistId };
-  await saveMemory();
+  // A failed preparation must not leave a journal for error reporting to persist.
+  await commitMemory({
+    recoveryPoints: [point, ...(memory.recoveryPoints ?? [])].slice(0, 3),
+    restoreJournal: { recoveryPointId: point.id, targetHash: await snapshotHash(target), startedAt: point.createdAt },
+    sync: { phase: "restoring", message: "Restoring bookmarks…", gistId: memory.gistId }
+  });
   broadcast();
 }
 
@@ -591,6 +589,7 @@ async function finishUpload(local: Snapshot, remote: RemoteSnapshot): Promise<vo
 
 async function upload(force = false, reviewed?: DiffPayload): Promise<void> {
   assertRestoreComplete();
+  const originalGist = memory.gistId;
   bookmarks = await readBookmarks();
   let local = validateSnapshot(currentSnapshot());
   // Reuse only this operation's immutable snapshot hash, never a cross-operation cache.
@@ -603,7 +602,7 @@ async function upload(force = false, reviewed?: DiffPayload): Promise<void> {
     try {
       remote = await resolveGist(client);
     } catch (error) {
-      if (!force || !(error instanceof UnsupportedNotesFormatError) || !memory.gistId) throw error;
+      if (!force || !(error instanceof UnsupportedNotesFormatError) || !memory.gistId || memory.gistId !== originalGist) throw error;
       remote = await client.readForEncryptionUpgrade(memory.gistId);
       upgradingPlaintext = true;
     }
@@ -650,6 +649,16 @@ async function upload(force = false, reviewed?: DiffPayload): Promise<void> {
       return;
     }
 
+    // An explicit overwrite applies only to the Gist that was shown at click time.
+    if (force && remote.gistId !== originalGist) {
+      await queueLocal(async () => {
+        const latest = validateSnapshot(currentSnapshot());
+        const hash = await snapshotHash(latest);
+        if (hash === remoteHash) await commitBaseline(latest, remote);
+        else await showComparison(latest, remote, hash, remoteHash);
+      });
+      return;
+    }
     if (!force) {
       const baseline = memory.baseline;
       if (!baseline || decideSyncWithRevision(localHash, remoteHash, baseline.localHash, baseline.remoteUpdatedAt, remote.updatedAt) !== "upload") {
@@ -1190,13 +1199,20 @@ async function handle(request: ExtensionRequest): Promise<AppState> {
     case "SAVE_SETTINGS":
       await saveLocalData({ settings: settingsFromSnapshot(validateSnapshot(snapshotFrom([], request.settings, []))) });
       break;
-    case "SAVE_NOTES":
-      await saveLocalData({ notes: validateSnapshot(snapshotFrom([], currentSettings(), request.notes)).notes });
+    case "SAVE_NOTES": {
+      const current = memory.notes ?? [];
+      const { notes, conflict } = applyNoteEdits(current, { base: request.base, notes: validateNotes(request.notes) });
+      if (!sameNotes(current, notes)) await saveLocalData({ notes: validateSnapshot(snapshotFrom([], currentSettings(), notes)).notes });
+      if (conflict) await publishToast("Another tab changed these notes. Review the saved versions.", 10000);
       break;
+    }
     case "SAVE_TOKEN":
       await saveToken(request.token, request.rememberToken ?? false);
       break;
     case "UPLOAD_NOW":
+      if (request.target !== repository.uploadTarget(memory.gistId)) {
+        throw new HandledOperationError("The Gist connection changed. Compare local and remote data again.");
+      }
       await upload(true);
       break;
     case "IMPORT_BOOKMARKS":

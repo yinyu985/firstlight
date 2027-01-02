@@ -18,9 +18,12 @@ describe("parseExtensionRequest", () => {
     undefined,
     {},
     { type: "UNKNOWN" },
+    { type: "UPLOAD_NOW" },
+    { type: "UPLOAD_NOW", target: "" },
     { type: "SAVE_TOKEN" },
     { type: "SAVE_SETTINGS", settings: [] },
     { type: "SAVE_NOTES", notes: {} },
+    { type: "SAVE_NOTES", notes: [] },
     { type: "USE_LOCAL", diffId: "" }
   ])("rejects malformed input %#", (request) => {
     expect(() => parseExtensionRequest(request)).toThrow();

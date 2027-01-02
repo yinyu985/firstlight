@@ -1,3 +1,4 @@
+import type { NoteDraft } from "./noteEdits";
 import type {
   BookmarkItem,
   SyncNote,
@@ -20,6 +21,7 @@ export interface AppState {
   toast?: ToastNotice;
   diff?: DiffPayload;
   gistUrl?: string;
+  uploadTarget?: string;
   token?: string;
   rememberToken?: boolean;
   tokenConfigured: boolean;
@@ -30,8 +32,8 @@ export type ExtensionRequest = (
   | { type: "GET_STATE" }
   | { type: "SAVE_SETTINGS"; settings: SyncedSettings }
   | { type: "SAVE_TOKEN"; token: string; rememberToken?: boolean }
-  | { type: "SAVE_NOTES"; notes: SyncNote[] }
-  | { type: "UPLOAD_NOW" }
+  | ({ type: "SAVE_NOTES" } & NoteDraft)
+  | { type: "UPLOAD_NOW"; target: string }
   | { type: "IMPORT_BOOKMARKS" }
   | { type: "COMPARE_REMOTE" }
   | { type: "USE_LOCAL"; diffId: string }

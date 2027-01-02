@@ -187,6 +187,11 @@ async function sendRequest(listener: MessageListener, request: ExtensionRequest)
   });
 }
 
+async function manualUpload(listener: MessageListener) {
+  const { state } = await sendRequest(listener, { type: "GET_STATE" });
+  return sendRequest(listener, { type: "UPLOAD_NOW", target: state!.uploadTarget! });
+}
+
 async function flushAsync(): Promise<void> {
   for (let index = 0; index < 20; index += 1) await Promise.resolve();
 }
@@ -276,7 +281,9 @@ describe("extension background integration", () => {
     const notes = [{ id: "a", name: "", content: "Uncommitted", createtime: LOCAL_TIME, updatetime: LOCAL_TIME }];
     mock.storageSet.mockRejectedValueOnce(new Error("Temporary write failure"));
     const request: ExtensionRequest =
-      type === "SAVE_NOTES" ? { type, notes } : { type, settings: { ...DEFAULT_SETTINGS, foreground: { ...DEFAULT_SETTINGS.foreground, fontSize: 19 } } };
+      type === "SAVE_NOTES"
+        ? { type, notes, base: [] }
+        : { type, settings: { ...DEFAULT_SETTINGS, foreground: { ...DEFAULT_SETTINGS.foreground, fontSize: 19 } } };
     const response = await sendRequest(mock.messageListeners[0], request);
     expect(response).toMatchObject({ ok: false, retryable: true });
     expect(response.state?.notes).toEqual([]);
@@ -293,7 +300,7 @@ describe("extension background integration", () => {
     const mock = chromeMock({ setupSeen: true, notes: [], settings: DEFAULT_SETTINGS });
     vi.stubGlobal("chrome", mock.api);
     await import("./background");
-    const response = await sendRequest(mock.messageListeners[0], { type: "SAVE_NOTES", notes: [{ id: "bad" }] as never });
+    const response = await sendRequest(mock.messageListeners[0], { type: "SAVE_NOTES", base: [], notes: [{ id: "bad" }] as never });
     expect(response).toMatchObject({ ok: false, retryable: false });
     expect(mock.getStored().notes).toEqual([]);
   });
@@ -324,7 +331,7 @@ describe("extension background integration", () => {
     await import("./background");
     await sendRequest(mock.messageListeners[0], { type: "COMPARE_REMOTE" });
     const notes = [{ id: "a", name: "Large note", content: "y".repeat(5 * 1024 * 1024), createtime: LOCAL_TIME, updatetime: LOCAL_TIME }];
-    const result = await sendRequest(mock.messageListeners[0], { type: "SAVE_NOTES", notes });
+    const result = await sendRequest(mock.messageListeners[0], { type: "SAVE_NOTES", notes, base: [] });
     expect(result.ok).toBe(true);
     expect(mock.getStored().notes).toEqual(notes);
     expect(result.state?.toast?.message).toContain("Saved locally");
@@ -383,7 +390,7 @@ describe("extension background integration", () => {
       syncEnabled: false,
       baseline: state.baseline
     });
-    expect((await sendRequest(mock.messageListeners[0], { type: "UPLOAD_NOW" })).ok).toBe(false);
+    expect((await manualUpload(mock.messageListeners[0])).ok).toBe(false);
     expect(gistMock.update).not.toHaveBeenCalled();
     vi.resetModules();
     gistMock.rekey.mockResolvedValue(remote(local));
@@ -423,12 +430,142 @@ describe("extension background integration", () => {
     vi.stubGlobal("chrome", mock.api);
     gistMock.read.mockRejectedValue(new (await import("../shared/notesEnvelope")).NotesDecryptionError());
     await import("./background");
-    const response = await sendRequest(mock.messageListeners[0], { type: "UPLOAD_NOW" });
+    const response = await manualUpload(mock.messageListeners[0]);
     expect(response.ok).toBe(false);
     expect(mock.getStored().baseline).toEqual(state.baseline);
     expect(mock.getStored().notes).toEqual(state.notes);
     expect(gistMock.update).not.toHaveBeenCalled();
   });
+  it("applies only the edits from a stale page and ignores a duplicate retry", async () => {
+    const original = { id: "a", name: "Note", content: "Original", createtime: LOCAL_TIME, updatetime: LOCAL_TIME };
+    const edited = { ...original, content: "Edited on A" };
+    const added = { ...original, id: "b", content: "Created on B" };
+    const state = await connectedState(snapshotFrom([], DEFAULT_SETTINGS, [original], LOCAL_TIME));
+    const mock = chromeMock({ ...state, notes: [original] });
+    vi.stubGlobal("chrome", mock.api);
+    await import("./background");
+    const listener = mock.messageListeners[0];
+    const first: ExtensionRequest = { type: "SAVE_NOTES", notes: [edited], base: [original] };
+    await sendRequest(listener, first);
+    const fromB = await sendRequest(listener, { type: "SAVE_NOTES", notes: [added, original], base: ["a"] });
+    expect(fromB.state?.notes).toEqual([added, edited]);
+    const pending = mock.getStored().pendingUpload;
+    await vi.advanceTimersByTimeAsync(500);
+    await sendRequest(listener, first);
+    expect(mock.getStored().notes).toEqual([added, edited]);
+    expect(mock.getStored().pendingUpload).toEqual(pending);
+  });
+
+  it("does not send an overwrite queued for the previous account to its replacement", async () => {
+    const local = snapshotFrom([], DEFAULT_SETTINGS, [], LOCAL_TIME);
+    const mock = chromeMock(await connectedState(local));
+    vi.stubGlobal("chrome", mock.api);
+    const other = {
+      ...remote(snapshotFrom([{ title: "Other", url: "https://other.example" }], DEFAULT_SETTINGS, [], LOCAL_TIME)),
+      gistId: "other",
+      htmlUrl: "https://gist.github.com/other"
+    };
+    let finish!: () => void;
+    gistMock.discover.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve([other]);
+        })
+    );
+    gistMock.read.mockResolvedValue(other);
+    await import("./background");
+    const listener = mock.messageListeners[0];
+    const original = (await sendRequest(listener, { type: "GET_STATE" })).state!;
+    const switching = sendRequest(listener, { type: "SAVE_TOKEN", token: "account-b" });
+    await flushAsync();
+    const upload = sendRequest(listener, { type: "UPLOAD_NOW", target: original.uploadTarget! });
+    finish();
+    expect((await switching).state?.diff?.gistId).toBe("other");
+    expect((await upload).error).toContain("connection changed");
+    expect(mock.getStored().pendingDiff?.gistId).toBe("other");
+    expect(gistMock.update).not.toHaveBeenCalled();
+  });
+
+  it("requires review before overwriting another Gist rediscovered after a 404", async () => {
+    const local = snapshotFrom([], DEFAULT_SETTINGS, [], LOCAL_TIME);
+    const mock = chromeMock(await connectedState(local));
+    vi.stubGlobal("chrome", mock.api);
+    const other = {
+      ...remote(snapshotFrom([{ title: "Other", url: "https://other.example" }], DEFAULT_SETTINGS, [], LOCAL_TIME)),
+      gistId: "other",
+      htmlUrl: "https://gist.github.com/other"
+    };
+    gistMock.read.mockRejectedValueOnce(new GitHubError("Not Found", 404)).mockResolvedValue(other);
+    gistMock.discover.mockResolvedValue([other]);
+    await import("./background");
+    const response = await manualUpload(mock.messageListeners[0]);
+    expect(gistMock.update).not.toHaveBeenCalled();
+    expect(gistMock.create).not.toHaveBeenCalled();
+    expect(response.state?.diff?.right).toEqual(other.snapshot);
+    expect(mock.getStored().pendingDiff?.gistId).toBe("other");
+  });
+
+  it("keeps the committed Notes and upload across a remote error queued mid-save and worker restart", async () => {
+    const mock = chromeMock(await connectedState(snapshotFrom([], DEFAULT_SETTINGS, [], LOCAL_TIME)));
+    vi.stubGlobal("chrome", mock.api);
+    let failRead!: () => void;
+    gistMock.read.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          failRead = () => reject(new Error("Read failed"));
+        })
+    );
+    await import("./background");
+    const listener = mock.messageListeners[0];
+    const compare = sendRequest(listener, { type: "COMPARE_REMOTE" });
+    await vi.waitFor(() => expect(failRead).toBeDefined());
+    const store = mock.storageSet.getMockImplementation()!;
+    let release!: () => void;
+    mock.storageSet.mockImplementationOnce(async (value) => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await store(value);
+    });
+    const notes = [{ id: "a", name: "Note", content: "Saved while waiting", createtime: LOCAL_TIME, updatetime: LOCAL_TIME }];
+    const saving = sendRequest(listener, { type: "SAVE_NOTES", notes, base: [] });
+    await vi.waitFor(() => expect(release).toBeDefined());
+    failRead();
+    await flushAsync();
+    release();
+    expect((await saving).ok).toBe(true);
+    expect((await compare).ok).toBe(false);
+    expect(mock.getStored().notes).toEqual(notes);
+    expect(mock.getStored().pendingUpload).toBeDefined();
+    expect(mock.getStored().sync?.message).toBe("Read failed");
+    vi.clearAllTimers();
+    vi.resetModules();
+    await import("./background");
+    expect((await sendRequest(mock.messageListeners[1], { type: "GET_STATE" })).state?.notes).toEqual(notes);
+  });
+
+  it("does not roll back later edits when the first restore journal write failed", async () => {
+    const state = await connectedState(snapshotFrom([], DEFAULT_SETTINGS, [], LOCAL_TIME));
+    const mock = chromeMock(state);
+    vi.stubGlobal("chrome", mock.api);
+    gistMock.read.mockResolvedValue(remote(snapshotFrom([{ title: "Other", url: "https://other.example" }], DEFAULT_SETTINGS, [], LOCAL_TIME)));
+    await import("./background");
+    const listener = mock.messageListeners[0];
+    const diffId = (await sendRequest(listener, { type: "COMPARE_REMOTE" })).state!.diff!.id;
+    mock.storageSet.mockRejectedValueOnce(new Error("journal failed"));
+    expect((await sendRequest(listener, { type: "USE_REMOTE", diffId })).error).toContain("Restore did not start");
+    expect(mock.bookmarksCreate).not.toHaveBeenCalled();
+    expect(mock.getStored().restoreJournal).toBeUndefined();
+    expect(mock.getStored().recoveryPoints).toBeUndefined();
+    await sendRequest(listener, { type: "CLEAR_DIFF", diffId });
+    const notes = [{ id: "new", name: "Note", content: "After failure", createtime: LOCAL_TIME, updatetime: LOCAL_TIME }];
+    expect((await sendRequest(listener, { type: "SAVE_NOTES", notes, base: [] })).ok).toBe(true);
+    vi.clearAllTimers();
+    vi.resetModules();
+    await import("./background");
+    expect((await sendRequest(mock.messageListeners[1], { type: "GET_STATE" })).state?.notes).toEqual(notes);
+  });
+
   it("recreates a deleted Gist once and skips unchanged manual uploads", async () => {
     const local = snapshotFrom([], DEFAULT_SETTINGS, [], LOCAL_TIME);
     const mock = chromeMock(await connectedState(local));
@@ -438,13 +575,13 @@ describe("extension background integration", () => {
     gistMock.create.mockImplementation(async (snapshot: Snapshot) => ({ ...replacement, snapshot }));
     await import("./background");
 
-    const created = await sendRequest(mock.messageListeners[0], { type: "UPLOAD_NOW" });
+    const created = await manualUpload(mock.messageListeners[0]);
     expect(created.ok).toBe(true);
     expect(gistMock.create).toHaveBeenCalledTimes(1);
     expect(gistMock.update).not.toHaveBeenCalled();
     expect(mock.getStored()).toMatchObject({ gistId: replacement.gistId, baseline: { remoteUpdatedAt: REMOTE_TIME }, sync: { phase: "synced" } });
 
-    const repeated = await sendRequest(mock.messageListeners[0], { type: "UPLOAD_NOW" });
+    const repeated = await manualUpload(mock.messageListeners[0]);
     expect(repeated.ok).toBe(true);
     expect(gistMock.read).toHaveBeenLastCalledWith(replacement.gistId);
     expect(gistMock.create).toHaveBeenCalledTimes(1);
@@ -476,7 +613,7 @@ describe("extension background integration", () => {
     gistMock.readForEncryptionUpgrade.mockResolvedValue(remote(local));
     await import("./background");
 
-    const response = await sendRequest(mock.messageListeners[0], { type: "UPLOAD_NOW" });
+    const response = await manualUpload(mock.messageListeners[0]);
 
     expect(response.ok).toBe(true);
     expect(gistMock.readForEncryptionUpgrade).toHaveBeenCalledWith("gist-1");
@@ -528,11 +665,12 @@ describe("extension background integration", () => {
       gistMock.update.mockImplementation((_id: string, snapshot: Snapshot) => write(snapshot));
     }
     vi.stubGlobal("chrome", mock.api);
+    await mock.api.storage.session.set({ "firstlight.startup-checked": true });
     await import("./background");
-    const uploading = sendRequest(mock.messageListeners[0], { type: "UPLOAD_NOW" });
+    const uploading = manualUpload(mock.messageListeners[0]);
     await vi.waitFor(() => expect(finish).toBeDefined());
     const notes = [{ id: "new", name: "", content: "Typed while uploading", createtime: LOCAL_TIME, updatetime: LOCAL_TIME }];
-    expect((await sendRequest(mock.messageListeners[0], { type: "SAVE_NOTES", notes })).ok).toBe(true);
+    expect((await sendRequest(mock.messageListeners[0], { type: "SAVE_NOTES", notes, base: [] })).ok).toBe(true);
     finish();
     expect((await uploading).ok).toBe(true);
     expect(gistMock.create.mock.calls.length + gistMock.update.mock.calls.length).toBe(1);
@@ -570,7 +708,7 @@ describe("extension background integration", () => {
     gistMock.read.mockResolvedValue(remote(baseline));
     vi.stubGlobal("chrome", mock.api);
     await import("./background");
-    const response = await sendRequest(mock.messageListeners[0], { type: "UPLOAD_NOW" });
+    const response = await manualUpload(mock.messageListeners[0]);
     expect(response.ok).toBe(false);
     expect(mock.getStored().baseline).toEqual(state.baseline);
   });
@@ -607,7 +745,7 @@ describe("extension background integration", () => {
     await sendRequest(mock.messageListeners[0], { type: "GET_STATE" });
     expect(mock.getStored().restoreJournal).toEqual(journal);
     expect(mock.getStored().recoveryPoints).toEqual(points);
-    expect((await sendRequest(mock.messageListeners[0], { type: "UPLOAD_NOW" })).ok).toBe(false);
+    expect((await manualUpload(mock.messageListeners[0])).ok).toBe(false);
     expect(gistMock.read).not.toHaveBeenCalled();
   });
 
@@ -626,7 +764,7 @@ describe("extension background integration", () => {
     const comparing = sendRequest(mock.messageListeners[0], { type: "COMPARE_REMOTE" });
     await vi.waitFor(() => expect(finish).toBeDefined());
     const notes = [{ id: "a", name: "New", content: "Saved during network wait", createtime: LOCAL_TIME, updatetime: LOCAL_TIME }];
-    expect((await sendRequest(mock.messageListeners[0], { type: "SAVE_NOTES", notes })).ok).toBe(true);
+    expect((await sendRequest(mock.messageListeners[0], { type: "SAVE_NOTES", notes, base: [] })).ok).toBe(true);
     const settings = { ...DEFAULT_SETTINGS, foreground: { ...DEFAULT_SETTINGS.foreground, fontSize: 18 } };
     expect((await sendRequest(mock.messageListeners[0], { type: "SAVE_SETTINGS", settings })).ok).toBe(true);
     expect(mock.getStored().notes).toEqual(notes);
@@ -634,7 +772,7 @@ describe("extension background integration", () => {
     const result = await comparing;
     expect(result.state?.diff?.left.notes).toEqual(notes);
     expect(mock.getStored().pendingUpload).toBeUndefined();
-    await sendRequest(mock.messageListeners[0], { type: "SAVE_NOTES", notes: [{ ...notes[0], content: "Still conflicting" }] });
+    await sendRequest(mock.messageListeners[0], { type: "SAVE_NOTES", base: notes, notes: [{ ...notes[0], content: "Still conflicting" }] });
     expect(mock.getStored().pendingUpload).toBeUndefined();
   });
 
@@ -763,7 +901,7 @@ describe("extension background integration", () => {
 
     await import("./background");
     await sendRequest(mock.messageListeners[0], { type: "GET_STATE" });
-    const response = await sendRequest(mock.messageListeners[0], { type: "UPLOAD_NOW" });
+    const response = await manualUpload(mock.messageListeners[0]);
 
     expect(response.ok).toBe(true);
     expect(gistMock.update).toHaveBeenCalledTimes(1);
@@ -977,7 +1115,7 @@ describe("extension background integration", () => {
     await import("./background");
     const listener = mock.messageListeners[0];
     const notes = [{ id: "a", name: "New", content: "Edited", createtime: LOCAL_TIME, updatetime: LOCAL_TIME }];
-    const saved = await sendRequest(listener, { type: "SAVE_NOTES", notes });
+    const saved = await sendRequest(listener, { type: "SAVE_NOTES", notes, base: [] });
     expect(saved.state?.sync.message).toBe("Saved locally. Waiting to upload");
     expect(saved.state?.toast).toBeUndefined();
     const original = mock.getStored().pendingUpload!;

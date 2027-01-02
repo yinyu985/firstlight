@@ -30,6 +30,10 @@ export class StateRepository {
     return this.diffDeferred;
   }
 
+  uploadTarget(gistId?: string): string {
+    return JSON.stringify([this.connectionVersion, gistId]);
+  }
+
   constructor(
     private readonly storage: StorageArea,
     private readonly session: StorageArea
@@ -114,13 +118,17 @@ export class StateRepository {
     return this.persisted.recoveryPoints;
   }
 
-  async save(state: StoredState): Promise<void> {
-    const candidate = { ...state };
+  async save(state: StoredState, patch: Partial<StoredState> = {}): Promise<void> {
     const deferred = new Set<LargeField>();
     if (this.diffDeferred) deferred.add("pendingDiff");
     if (this.recoveryDeferred) deferred.add("recoveryPoints");
     const pending = this.writes
-      .then(() => this.commit(candidate, deferred))
+      .then(async () => {
+        // Read the shared state after earlier writes have published their changes.
+        // A status write queued during a local save must include that save.
+        await this.commit({ ...state, ...patch }, deferred);
+        Object.assign(state, patch);
+      })
       .catch((cause: unknown) => {
         throw new StorageCommitError(cause);
       });

@@ -33,6 +33,7 @@ function backend() {
     notes: notes("Saved"),
     sync: { phase: "local-only", message: "Local only" },
     tokenConfigured: false,
+    uploadTarget: "bound-target",
     openSetupOnLaunch: false
   };
   const send = vi.fn(async (request: ExtensionRequest): Promise<ExtensionResponse> => {
@@ -199,4 +200,76 @@ it("warns before leaving only when an unacknowledged draft cannot be backed up",
   window.dispatchEvent(blocked);
   expect(blocked.defaultPrevented).toBe(true);
   expect(server.getState().notes).toEqual(notes("Saved"));
+});
+
+it("does not overwrite or compare stale Notes after a rejected save", async () => {
+  const server = backend();
+  const normal = server.send.getMockImplementation()!;
+  const draft = notes("Latest draft");
+  server.send.mockImplementation((request) =>
+    request.type === "SAVE_NOTES" ? Promise.resolve({ ok: false, error: "Disk full", retryable: false }) : normal(request)
+  );
+  mounted = await mountUi(<ExtensionApp />);
+  await act(async () => {
+    props.onDraftNotes!(draft);
+    await expect(props.onSaveNotes!(draft)).rejects.toThrow("Disk full");
+    props.onUpload!();
+  });
+  await act(async () => props.onCompareRemote!());
+  await act(async () => {
+    await expect(props.onUseLocal!("diff")).rejects.toThrow();
+  });
+  expect(server.send.mock.calls.map(([request]) => request.type)).not.toContain("UPLOAD_NOW");
+  expect(server.send.mock.calls.map(([request]) => request.type)).not.toContain("COMPARE_REMOTE");
+  expect(server.send.mock.calls.map(([request]) => request.type)).not.toContain("USE_LOCAL");
+  expect(props.state.notes).toEqual(draft);
+  expect(props.error).toBe("Disk full");
+  expect(localStorage.getItem("firstlight.extension.pending-notes")).toContain("Latest draft");
+  server.send.mockImplementation(normal);
+  await act(async () => props.onUpload!());
+  expect(server.getState().notes).toEqual(draft);
+  expect(server.send.mock.calls.slice(-2).map(([request]) => request.type)).toEqual(["SAVE_NOTES", "UPLOAD_NOW"]);
+});
+
+it("waits for an in-flight Notes save and the latest edit before overwriting", async () => {
+  const server = backend();
+  const normal = server.send.getMockImplementation()!;
+  mounted = await mountUi(<ExtensionApp />);
+  let release!: () => void;
+  server.send.mockImplementationOnce(async (request) => {
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return normal(request);
+  });
+  const first = notes("First");
+  const last = notes("Last");
+  await act(async () => {
+    props.onDraftNotes!(first);
+    void props.onSaveNotes!(first);
+    props.onUpload!();
+  });
+  expect(props.busy).toBe(true);
+  expect(server.send.mock.calls.map(([r]) => r.type)).toEqual(["GET_STATE", "SAVE_NOTES"]);
+  await act(async () => {
+    props.onDraftNotes!(last);
+    release();
+  });
+  expect(server.send.mock.calls.map(([r]) => r.type)).toEqual(["GET_STATE", "SAVE_NOTES", "SAVE_NOTES", "UPLOAD_NOW"]);
+  expect(server.send.mock.calls[2][0]).toMatchObject({ base: first, notes: last });
+  expect(server.getState().notes).toEqual(last);
+});
+
+it("preserves another page's backup when acknowledging this page's save", async () => {
+  const server = backend();
+  mounted = await mountUi(<ExtensionApp />);
+  const draft = notes("This page");
+  const backup = JSON.stringify({ id: "another", base: [], notes: notes("Another page") });
+  await act(async () => {
+    props.onDraftNotes!(draft);
+    localStorage.setItem("firstlight.extension.pending-notes", backup);
+    await props.onSaveNotes!(draft);
+  });
+  expect(server.getState().notes).toEqual(draft);
+  expect(localStorage.getItem("firstlight.extension.pending-notes")).toBe(backup);
 });

@@ -69,7 +69,7 @@ test("large Notes survive extension A → independent extension B → Online, fa
         updatetime: "2026-09-07T11:00:00.000+08:00"
       }
     ];
-    expect((await request(a.page, { type: "SAVE_NOTES", notes })).ok).toBe(true);
+    expect((await request(a.page, { type: "SAVE_NOTES", notes, base: [] })).ok).toBe(true);
     const start = performance.now();
     const created = await request(a.page, { type: "SAVE_TOKEN", token, rememberToken: true });
     const uploadMs = performance.now() - start;
@@ -135,7 +135,7 @@ test("large Notes survive extension A → independent extension B → Online, fa
     expect(writes).toBe(writesAfterFailure);
     await cdp.detach();
     failReads = true;
-    const offline = await request(a.page, { type: "UPLOAD_NOW" });
+    const offline = await request(a.page, { type: "UPLOAD_NOW", target: resumed.state!.uploadTarget! });
     expect(offline.ok).toBe(false);
     expect(offline.state?.notes).toEqual(notes);
     expect(writes).toBe(writesAfterFailure);

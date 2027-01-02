@@ -3,6 +3,7 @@ import { normalizeSettings, type SyncNote, type SyncedSettings } from "../shared
 import type { AppState, ExtensionRequest, ExtensionResponse } from "../shared/protocol";
 import { AppShell } from "./AppShell";
 import { applyStatePatch, type StatePatch } from "../shared/statePatch";
+import { noteDraft } from "../shared/noteEdits";
 import { clearPendingNotes, keepPendingNotes, readPendingNotes } from "./notes/pendingNotes";
 import { canRetrySave, SaveError } from "../shared/saveError";
 import { EXTENSION_SETTINGS_KEY as SETTINGS_CACHE_KEY, startupLanguage } from "./i18n";
@@ -67,6 +68,8 @@ export function ExtensionApp() {
   const operationPending = useRef(false);
   const pendingSettings = useRef<SyncedSettings | undefined>(undefined);
   const pendingNotes = useRef<SyncNote[] | undefined>(undefined);
+  const notesBase = useRef<SyncNote[]>([]);
+  const backupId = useRef<string | undefined>(undefined);
   const notesGeneration = useRef(0);
   const notesRetryTimer = useRef<number | undefined>(undefined);
   const notesQueue = useRef<Promise<void>>(Promise.resolve());
@@ -103,7 +106,14 @@ export function ExtensionApp() {
     void request({ type: "GET_STATE" })
       .then((next) => {
         try {
-          pendingNotes.current ??= readPendingNotes();
+          if (!pendingNotes.current) {
+            const draft = readPendingNotes();
+            if (draft) {
+              pendingNotes.current = draft.notes;
+              notesBase.current = draft.base;
+              backupId.current = draft.id;
+            }
+          }
         } catch {
           setError("The pending Notes draft could not be read and was left unchanged.");
         }
@@ -125,12 +135,12 @@ export function ExtensionApp() {
       const notes = pendingNotes.current;
       if (notes) {
         try {
-          keepPendingNotes(notes);
+          keepPendingNotes(notes, notesBase.current, (backupId.current ??= crypto.randomUUID()));
         } catch {
           setError("Unable to back up pending Notes. Keep this tab open until saving succeeds.");
         }
         // Dispatch synchronously from pagehide; the worker owns the write after the page exits.
-        void request({ type: "SAVE_NOTES", notes }).catch(() => undefined);
+        void request({ type: "SAVE_NOTES", ...noteDraft(notesBase.current, notes) }).catch(() => undefined);
       }
       const settings = pendingSettings.current;
       if (settings) void request({ type: "SAVE_SETTINGS", settings }).catch(() => undefined);
@@ -140,7 +150,7 @@ export function ExtensionApp() {
     const beforeUnload = (event: BeforeUnloadEvent) => {
       if (!pendingNotes.current || restoreInProgress.current) return;
       try {
-        keepPendingNotes(pendingNotes.current);
+        keepPendingNotes(pendingNotes.current, notesBase.current, (backupId.current ??= crypto.randomUUID()));
       } catch {
         event.preventDefault();
         event.returnValue = "";
@@ -160,26 +170,6 @@ export function ExtensionApp() {
       if (submitted) void request({ type: "SAVE_SETTINGS", settings: submitted }).catch(() => undefined);
     };
   }, [acceptState]);
-
-  const act = useCallback(
-    async (message: ExtensionRequest) => {
-      if (!ready.current || operationPending.current) return false;
-      operationPending.current = true;
-      setBusy(true);
-      setError(undefined);
-      try {
-        acceptState(await request(message));
-        return true;
-      } catch (cause) {
-        setError(cause instanceof Error ? cause.message : "Operation failed");
-        return false;
-      } finally {
-        operationPending.current = false;
-        setBusy(false);
-      }
-    },
-    [acceptState]
-  );
 
   const submitPendingSettings = useCallback((): Promise<void> => {
     const submitted = pendingSettings.current;
@@ -243,16 +233,37 @@ export function ExtensionApp() {
     pendingSettings.current = undefined;
   }, []);
 
-  const actAfterSettings = useCallback(
+  const act = useCallback(
     async (message: ExtensionRequest) => {
+      if (!ready.current || operationPending.current) return false;
+      operationPending.current = true;
+      setBusy(true);
+      setError(undefined);
       try {
-        await flushPendingSettings();
-      } catch {
+        if (
+          message.type === "UPLOAD_NOW" ||
+          message.type === "COMPARE_REMOTE" ||
+          message.type === "USE_LOCAL" ||
+          (message.type === "SAVE_TOKEN" && message.token.trim())
+        ) {
+          await flushPendingSettings();
+          while (pendingNotes.current) {
+            const draft = pendingNotes.current;
+            await saveNotesRef.current(draft);
+            if (pendingNotes.current === draft) throw new SaveError("Unable to save notes", false);
+          }
+        }
+        acceptState(await request(message));
+        return true;
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Operation failed");
         return false;
+      } finally {
+        operationPending.current = false;
+        setBusy(false);
       }
-      return act(message);
     },
-    [act, flushPendingSettings]
+    [acceptState, flushPendingSettings]
   );
 
   const saveSettings = useCallback((settings: SyncedSettings) => {
@@ -275,16 +286,24 @@ export function ExtensionApp() {
       const existing = notesJobs.current.get(notes);
       if (existing) return existing;
       const generation = notesGeneration.current;
-      pendingNotes.current ??= notes;
+      if (!pendingNotes.current) {
+        notesBase.current = serverState?.notes ?? [];
+        pendingNotes.current = notes;
+      }
       setState((current) => (current ? { ...current, notes: pendingNotes.current } : current));
       const task = notesQueue.current
         .then(async () => {
           if (generation !== notesGeneration.current || pendingNotes.current !== notes) return;
-          const next = await request({ type: "SAVE_NOTES", notes });
+          const next = await request({ type: "SAVE_NOTES", ...noteDraft(notesBase.current, notes) });
           if (generation !== notesGeneration.current) return;
           if (pendingNotes.current === notes) {
-            clearPendingNotes();
+            clearPendingNotes(backupId.current);
+            backupId.current = undefined;
             pendingNotes.current = undefined;
+            notesBase.current = [];
+          } else {
+            // Newer typing in this editor is based on the version just sent.
+            notesBase.current = notes;
           }
           setError(undefined);
           acceptState(next);
@@ -294,7 +313,7 @@ export function ExtensionApp() {
           setError(cause instanceof Error ? cause.message : "Unable to save notes");
           if (pendingNotes.current) {
             try {
-              keepPendingNotes(pendingNotes.current);
+              keepPendingNotes(pendingNotes.current, notesBase.current, (backupId.current ??= crypto.randomUUID()));
             } catch {
               setError("Notes have not been saved or backed up. Keep this tab open until saving succeeds.");
             }
@@ -308,20 +327,26 @@ export function ExtensionApp() {
         });
       notesQueue.current = task.catch(() => undefined);
       notesJobs.current.set(notes, task);
-      void task.then(
-        () => notesJobs.current.delete(notes),
-        () => notesJobs.current.delete(notes)
-      );
+      // The editor and the page may both retry the same immutable payload.
+      // Keep its successful acknowledgement until the payload is collected.
+      void task.catch(() => notesJobs.current.delete(notes));
       return task;
     },
     [acceptState]
   );
   saveNotesRef.current = saveNotes;
 
-  const draftNotes = useCallback((notes: SyncNote[]) => {
-    if (!ready.current || restoreInProgress.current) return;
-    pendingNotes.current = notes;
-  }, []);
+  const draftNotes = useCallback(
+    (notes: SyncNote[]) => {
+      if (!ready.current || restoreInProgress.current) return;
+      if (!pendingNotes.current) {
+        notesBase.current = state?.notes ?? [];
+        backupId.current = crypto.randomUUID();
+      }
+      pendingNotes.current = notes;
+    },
+    [state?.notes]
+  );
 
   if (!state)
     return (
@@ -351,10 +376,10 @@ export function ExtensionApp() {
       onSaveToken={async (token, rememberToken) => {
         if (await act({ type: "SAVE_TOKEN", token, rememberToken })) return serverState?.token;
       }}
-      onUpload={() => void actAfterSettings({ type: "UPLOAD_NOW" })}
-      onCompareRemote={() => void actAfterSettings({ type: "COMPARE_REMOTE" })}
+      onUpload={() => void act({ type: "UPLOAD_NOW", target: state.uploadTarget! })}
+      onCompareRemote={() => void act({ type: "COMPARE_REMOTE" })}
       onUseLocal={async (diffId) => {
-        if (!(await actAfterSettings({ type: "USE_LOCAL", diffId }))) throw new Error("Unable to upload the local snapshot");
+        if (!(await act({ type: "USE_LOCAL", diffId }))) throw new Error("Unable to upload the local snapshot");
       }}
       onUseRemote={async (diffId) => {
         if (!ready.current || operationPending.current || restoreInProgress.current) throw new Error("Another operation is still running");
@@ -369,11 +394,12 @@ export function ExtensionApp() {
           await flushPendingSettings();
           cancelPendingSettings();
           notesGeneration.current += 1;
+          notesJobs.current = new WeakMap();
           pendingNotes.current = undefined;
           if (notesRetryTimer.current !== undefined) window.clearTimeout(notesRetryTimer.current);
           notesRetryTimer.current = undefined;
           try {
-            clearPendingNotes();
+            clearPendingNotes(backupId.current);
           } catch {
             const message = "Unable to clear the pending Notes draft. Remote restore was not started.";
             setError(message);
@@ -384,7 +410,10 @@ export function ExtensionApp() {
         } finally {
           restoreInProgress.current = false;
           setRestorePending(false);
-          if (!succeeded && draft) {
+          if (succeeded) {
+            notesBase.current = [];
+            backupId.current = undefined;
+          } else if (draft) {
             pendingNotes.current = draft;
             void saveNotes(draft).catch(() => undefined);
           }
