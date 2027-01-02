@@ -1,6 +1,55 @@
 import { expect, test } from "@playwright/test";
 import { connectOnline, sampleSnapshot } from "./fixtures";
 
+test("fresh Online centers the clock and search over a live, adjustable Aura", async ({ page }, testInfo) => {
+  await page.goto("/");
+  const canvas = page.locator(".aura canvas[width]");
+  await expect(canvas).toBeVisible();
+  const frame = () => canvas.evaluate((node: HTMLCanvasElement) => node.toDataURL());
+  const still = await frame();
+  await expect.poll(async () => (await frame()) !== still).toBe(true);
+  for (const [width, height] of [
+    [1280, 800],
+    [390, 844]
+  ]) {
+    await page.setViewportSize({ width, height });
+    for (const selector of [".clock-center time", ".search-center .search-box", ".search-text-center input"]) {
+      await expect
+        .poll(async () => {
+          const bounds = (await page.locator(selector).boundingBox())!;
+          return Math.abs(bounds.x + bounds.width / 2 - width / 2);
+        })
+        .toBeLessThan(1);
+    }
+    await expect(page.locator(".search-box input")).toHaveCSS("text-align", "center");
+    await page.screenshot({ path: testInfo.outputPath(`aura-${width}.png`) });
+  }
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  const paused = await frame();
+  await page.waitForTimeout(120);
+  expect((await frame()) === paused).toBe(true);
+  await page.getByRole("button", { name: "Open settings" }).click();
+  await expect(page.getByRole("button", { name: "Dynamic background effect" })).toHaveText("AURA");
+  await page.getByLabel("Third glow color").fill("#00ff00");
+  expect((await frame()) === paused).toBe(false);
+  await page.getByRole("slider", { name: "Flow speed" }).fill("0.5");
+  await page.reload();
+  await page.getByRole("button", { name: "Open settings" }).click();
+  await expect(page.getByRole("slider", { name: "Flow speed" })).toHaveValue("0.5");
+  await expect(page.getByLabel("Third glow color")).toHaveValue("#00ff00");
+});
+
+test("Online retains the four-color fallback if Aura fails to load", async ({ page }) => {
+  await page.route("**/Aura-*.js", (route) => route.abort());
+  await page.goto("/");
+  const app = page.locator(".app");
+  await expect(app).toHaveCSS("background-image", /radial-gradient/);
+  await expect(page.locator(".aura canvas")).toHaveCount(0);
+  await page.getByRole("button", { name: "Connect bookmarks" }).click();
+  await expect(page.getByRole("textbox", { name: "GitHub token" })).toBeFocused();
+});
+
 for (const cold of [false, true]) {
   test(`Online never mounts the default clock or search before ${cold ? "a cold read" : "cached bookmarks"}`, async ({ page }) => {
     const snapshot = sampleSnapshot();

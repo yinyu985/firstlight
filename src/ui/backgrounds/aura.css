@@ -1,0 +1,23 @@
+.aura canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Leave the static color field visible if Canvas 2D is unavailable. */
+.aura:has(canvas[width]) {
+  background: #000;
+}
+
+.aura::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  mix-blend-mode: overlay;
+  opacity: 0.46;
+  background:
+    linear-gradient(90deg, var(--seam) var(--rim), transparent 0),
+    linear-gradient(var(--seam) var(--rim), #fff3 0 calc(2 * var(--rim)), #ffffff1c 0, transparent 75%, transparent calc(100% - var(--rim)), #ffffff1a 0),
+    linear-gradient(90deg, #ffffff12 calc(2 * var(--rim)), transparent 0, transparent calc(100% - var(--rim)), #ffffff12 0);
+  background-size: var(--cell) var(--cell);
+}

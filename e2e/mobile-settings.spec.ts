@@ -34,6 +34,8 @@ test("mobile: rectangular color wells and an edge-to-edge background independent
       ).toBe(true);
     }
   };
+  await checkSwatches(6);
+  await page.getByRole("button", { name: "GRADIENT", exact: true }).tap();
   await checkSwatches(4);
   await page.getByLabel("Gradient start color").fill("#55aa77");
   await expect(page.locator("html")).toHaveCSS("background-image", /linear-gradient/);

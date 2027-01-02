@@ -694,10 +694,11 @@ describe("dynamic effect range schema", () => {
     }
   });
 
-  it("keeps exactly the ten selected dynamic effects with Flow and Silk together", () => {
+  it("keeps Flow and Silk first, followed by Aura", () => {
     expect(DYNAMIC_EFFECT_DEFINITIONS.map((definition) => definition.id)).toEqual([
       "flow",
       "silk",
+      "aura",
       "smoke",
       "cells",
       "flash",

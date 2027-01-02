@@ -12,7 +12,7 @@ import {
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent
 } from "react";
-import { Notebook, Search, Settings, X } from "lucide-react";
+import { ArrowRight, Notebook, Search, Settings, X } from "lucide-react";
 import type {
   Background,
   BookmarkAlignment,
@@ -30,6 +30,7 @@ import {
   type DynamicEffectParameters,
   type RangeParameterDefinition,
   getDynamicEffectDefinition,
+  DEFAULT_AURA,
   DYNAMIC_EFFECT_DEFINITIONS,
   GALAXY_DEFAULT_COLORS,
   LIGHT_PILLAR_DEFAULT_COLORS,
@@ -61,7 +62,8 @@ import { LoadingDiff } from "./LoadingDiff";
 import { I18nContext, useI18n, useInterfaceLanguage } from "./i18n";
 
 const DynamicBackground = lazy(() => import("./DynamicBackground").then((module) => ({ default: module.DynamicBackground })));
-// Avoid a second lazy import and Suspense delay on the Silk homepage.
+// Load homepage effects without waiting for the other renderers.
+const Aura = lazy(() => import("./backgrounds/Aura"));
 const SilkFlow = lazy(() => import("./backgrounds/SilkFlow"));
 const NotesApp = lazy(() => import("./notes/NotesApp").then((module) => ({ default: module.NotesApp })));
 const DiffView = lazy(() => import("./DiffView"));
@@ -126,6 +128,15 @@ function fitGrid(columns: number, viewportWidth: number): GridFit {
 
 export function backgroundImageCss(background: Background): string {
   if (background.type === "solid") return "none";
+  if (background.type === "dynamic" && background.effect === "aura") {
+    const { thirdColor, fourthColor } = normalizeDynamicParameters("aura", background.parameters);
+    return [
+      `radial-gradient(ellipse at 20% 67%, ${background.from}bb, transparent 42%)`,
+      `radial-gradient(ellipse at 78% 65%, ${fourthColor}bb, transparent 44%)`,
+      `radial-gradient(ellipse at 30% 38%, ${background.to}aa, transparent 44%)`,
+      `radial-gradient(ellipse at 72% 37%, ${thirdColor}99, transparent 42%)`
+    ].join(", ");
+  }
   if (
     background.type === "dynamic" &&
     (background.effect === "neuroNoise" ||
@@ -141,7 +152,7 @@ export function backgroundImageCss(background: Background): string {
 export function backgroundColorCss(background: Background): string {
   if (background.type === "solid") return background.color;
   if (background.type === "dynamic" && background.effect === "neuroNoise") return "#070b12";
-  if (background.type === "dynamic" && background.effect === "lightPillar") return "#000000";
+  if (background.type === "dynamic" && (background.effect === "lightPillar" || background.effect === "aura")) return "#000000";
   if (background.type === "dynamic" && background.effect === "snow") return SNOW_DEFAULT_COLORS.background;
   if (background.type === "dynamic" && background.effect === "silk") return background.from;
   if (background.type === "dynamic" && background.effect === "flash") return "#000000";
@@ -206,6 +217,8 @@ function DynamicEffectPicker({ value, onChange }: { value: DynamicEffect; onChan
 
 function dynamicColorHint(effect: DynamicEffect): string {
   switch (effect) {
+    case "aura":
+      return "设置前两团光晕的颜色";
     case "dotGrid":
       return "左侧是圆点常态颜色，右侧是鼠标靠近时的发光颜色";
     case "lightPillar":
@@ -495,6 +508,7 @@ function baselineDynamicBackground(from: Background, effect: DynamicEffect, prof
       parameters: normalizeDynamicParameters(effect, savedProfile.parameters)
     };
   }
+  if (effect === "aura") return DEFAULT_AURA;
   const source = genericColorSettings(from);
   const colors =
     effect === "lightPillar"
@@ -613,6 +627,8 @@ function ShellContent(props: Props) {
   const syncToastRef = useRef<HTMLDivElement>(null);
   const notesAppRef = useRef<NotesAppHandle>(null);
   const settingsTriggerRef = useRef<HTMLButtonElement>(null);
+  const connectOrigin = useRef<HTMLButtonElement | null>(null);
+  const tokenInputRef = useRef<HTMLInputElement>(null);
   const settingsDrawerRef = useRef<HTMLElement>(null);
   useSettingsViewport(settingsDrawerRef, settingsOpen);
   const [contentBounds, setContentBounds] = useState<{ left: number; width: number }>();
@@ -620,6 +636,7 @@ function ShellContent(props: Props) {
   const deferredQuery = useDeferredValue(query);
   const { results, truncated } = useMemo(() => searchBookmarkIndex(bookmarkIndex, deferredQuery), [bookmarkIndex, deferredQuery]);
   const readonly = state.target === "online";
+  const welcome = readonly && !state.tokenConfigured && state.sync.phase === "local-only" && !state.bookmarks.length;
   const searchPosition = state.settings.features.searchPosition;
   const searchText = state.settings.features.searchText;
   const resultAlignment = searchText === "hidden" ? searchPosition : searchText;
@@ -665,9 +682,11 @@ function ShellContent(props: Props) {
   const busy = Boolean(props.busy);
   const closeSettings = useCallback(() => {
     setSettingsOpen(false);
+    const origin = connectOrigin.current;
+    connectOrigin.current = null;
     window.requestAnimationFrame(() => {
       // Do not steal focus if the user has already moved to another control.
-      if (document.activeElement === document.body) settingsTriggerRef.current?.focus({ preventScroll: true });
+      if (document.activeElement === document.body) (origin?.isConnected ? origin : settingsTriggerRef.current)?.focus({ preventScroll: true });
     });
   }, []);
   const searchResultsTheme = useLocalPanelTheme(
@@ -685,7 +704,10 @@ function ShellContent(props: Props) {
     if (!settingsOpen) return;
     const frame = window.requestAnimationFrame(() => {
       const drawer = settingsDrawerRef.current;
-      if (drawer && !drawer.contains(document.activeElement)) drawer.focus({ preventScroll: true });
+      if (drawer && !drawer.contains(document.activeElement)) {
+        if (connectOrigin.current) tokenInputRef.current?.focus();
+        else drawer.focus({ preventScroll: true });
+      }
     });
     return () => window.cancelAnimationFrame(frame);
   }, [settingsOpen]);
@@ -890,10 +912,18 @@ function ShellContent(props: Props) {
         if (event.target instanceof Element && !event.target.closest(".settings-trigger, .settings-drawer, .drawer-backdrop")) setOpenFolder(null);
       }}
     >
-      {activeBackground.type === "dynamic" && !reducedMotion && (
+      {activeBackground.type === "dynamic" && (!reducedMotion || activeBackground.effect === "aura") && (
         <ErrorBoundary key={activeBackground.effect} name="Background" silent>
           <Suspense fallback={null}>
-            {activeBackground.effect === "silk" ? (
+            {activeBackground.effect === "aura" ? (
+              <Aura
+                speed={reducedMotion ? 0 : activeBackground.speed}
+                from={activeBackground.from}
+                to={activeBackground.to}
+                thirdColor={String(activeBackground.parameters?.thirdColor)}
+                fourthColor={String(activeBackground.parameters?.fourthColor)}
+              />
+            ) : activeBackground.effect === "silk" ? (
               <SilkFlow
                 from={activeBackground.from}
                 speed={activeBackground.speed}
@@ -956,7 +986,7 @@ function ShellContent(props: Props) {
         </ErrorBoundary>
       )}
 
-      <section className="center-stage" onClick={(event) => event.stopPropagation()}>
+      <section className="center-stage" data-welcome={welcome ? "" : undefined} onClick={(event) => event.stopPropagation()}>
         {state.settings.clockPosition !== "hidden" && (
           <header className={`topline clock-${state.settings.clockPosition}`} style={contentFrameStyle}>
             <Clock showSeconds={state.settings.features.clockSeconds} />
@@ -1047,7 +1077,24 @@ function ShellContent(props: Props) {
             rowHeight={Math.max(34, state.settings.foreground.fontSize + 22) + 1}
             empty={
               <div className="empty table-empty">
-                {readonly && state.sync.phase !== "synced" ? message(state.sync.message) : t("BOOKMARK BAR IS EMPTY", "书签栏为空")}
+                {welcome ? (
+                  <button
+                    className="connect-bookmarks"
+                    aria-haspopup="dialog"
+                    title={syncHeading}
+                    onClick={(event) => {
+                      connectOrigin.current = event.currentTarget;
+                      setSettingsOpen(true);
+                    }}
+                  >
+                    {t("Connect bookmarks", "连接书签")}
+                    <ArrowRight size={14} aria-hidden="true" />
+                  </button>
+                ) : readonly && state.sync.phase !== "synced" ? (
+                  syncHeading
+                ) : (
+                  t("BOOKMARK BAR IS EMPTY", "书签栏为空")
+                )}
               </div>
             }
             renderItem={(item, index) => {
@@ -1375,7 +1422,9 @@ function ShellContent(props: Props) {
                           options={TEXTURE_DEFINITIONS.map((item) => ({ value: item.type, label: t(item.label.en, item.label.zh) }))}
                           menuClass="texture-menu"
                           label={t("Texture overlay", "纹理叠加")}
-                          onChange={(type) => setTexture(textureDefaults(type))}
+                          onChange={(type) => {
+                            if (type !== texture.type) setTexture(textureDefaults(type));
+                          }}
                         />
                       </div>
                       {texture.type !== "none" && (
@@ -1609,6 +1658,7 @@ function ShellContent(props: Props) {
                 <div className="token-settings">
                   <div className="token-row">
                     <input
+                      ref={tokenInputRef}
                       aria-label={t("GitHub token", "GitHub 令牌")}
                       type="text"
                       value={token}

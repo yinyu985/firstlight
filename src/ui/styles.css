@@ -311,6 +311,17 @@ a:focus-visible,
 .search-box.search-text-right input {
   text-align: right;
 }
+/* Balance the search icon and clear action around the text, even before typing. */
+.search-box.search-text-center {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) 26px;
+}
+.search-box.search-text-center input {
+  grid-column: 2;
+}
+.search-box.search-text-center button {
+  grid-column: 3;
+}
 .search-box input::placeholder {
   color: color-mix(in srgb, var(--foreground-color, #e8f0ed) 34%, transparent);
 }
@@ -457,6 +468,44 @@ a:focus-visible,
 }
 .table-empty {
   grid-column: 1 / -1;
+}
+
+/* The disconnected Online page has no bookmark rows to reserve. */
+.center-stage[data-welcome] .bookmark-table {
+  grid-template-rows: auto;
+}
+.center-stage[data-welcome] .table-empty {
+  padding: 0;
+}
+.center-stage .connect-bookmarks {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 8px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  font-size: max(12px, var(--ui-font-size));
+  color: color-mix(in srgb, var(--foreground-color) 90%, transparent);
+  text-shadow: 0 1px 4px rgb(0 0 0 / 55%);
+  cursor: pointer;
+}
+.center-stage .connect-bookmarks:hover,
+.center-stage .connect-bookmarks:focus-visible {
+  color: var(--foreground-color);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.center-stage[data-welcome] .search-box {
+  border-color: color-mix(in srgb, var(--foreground-color) 45%, transparent);
+}
+.center-stage[data-welcome] .search-box input::placeholder {
+  color: color-mix(in srgb, var(--foreground-color) 80%, transparent);
+}
+@media (max-width: 720px) {
+  .center-stage[data-welcome] .search-center .search-box {
+    width: min(100%, 320px);
+  }
 }
 
 .folder-popover {
@@ -1611,10 +1660,18 @@ a:focus-visible,
   width: var(--control-two, 132px);
 }
 .picker-menu.texture-menu {
-  grid-template-columns: 1fr 1fr;
-  width: 172px;
-  max-height: 216px;
-  overflow: auto;
+  grid-template-columns: minmax(0, 1fr);
+  max-height: 212px;
+  scroll-margin-bottom: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.picker-menu.texture-menu::-webkit-scrollbar {
+  display: none;
+}
+.picker-menu.texture-menu:lang(zh) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .token-row {
   display: grid;

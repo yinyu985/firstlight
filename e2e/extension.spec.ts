@@ -28,6 +28,14 @@ test("starts the extension app", async () => {
 
     await expect(page).toHaveTitle("Firstlight");
     await expect(page.getByRole("dialog", { name: "FIRSTLIGHT" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "GRADIENT", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: "DYNAMIC", exact: true }).click();
+    await page.getByRole("button", { name: "Dynamic background effect" }).click();
+    await page.getByRole("option", { name: "AURA" }).click();
+    await expect(page.locator(".aura canvas[width]")).toBeVisible();
+    await expect(page.getByLabel("Third glow color")).toHaveValue("#d38422");
+    await page.getByRole("button", { name: "GRADIENT", exact: true }).click();
+    await expect(page.locator(".aura")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("textbox", { name: "Search bookmarks" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Open settings" })).toBeVisible();

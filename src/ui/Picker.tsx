@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "./i18n";
 
 interface Option<T> {
@@ -24,10 +24,13 @@ export function Picker<T extends string | number>({ value, options, label, displ
   const menuId = useId();
   const typeahead = useRef({ text: "", at: 0 });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
-    const selected = ref.current?.querySelector<HTMLButtonElement>('[role="option"][aria-selected="true"]:not(:disabled)');
-    (selected ?? ref.current?.querySelector<HTMLButtonElement>('[role="option"]:not(:disabled)'))?.focus();
+    const menu = ref.current?.querySelector<HTMLElement>('[role="listbox"]');
+    const selected = menu?.querySelector<HTMLButtonElement>('[role="option"][aria-selected="true"]:not(:disabled)');
+    (selected ?? menu?.querySelector<HTMLButtonElement>('[role="option"]:not(:disabled)'))?.focus();
+    // Focusing the first row alone can leave the rest below the drawer edge.
+    menu?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     const outside = (event: PointerEvent) => {
       if (event.target instanceof Node && !ref.current?.contains(event.target)) setOpen(false);
     };

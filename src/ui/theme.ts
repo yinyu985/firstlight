@@ -114,7 +114,7 @@ function interpolateOklab(from: string, to: string, amount: number): string {
 export function pageTint(background: Background): string {
   if (background.type === "dynamic") {
     if (background.effect === "snow") return SNOW_DEFAULT_COLORS.background;
-    if (background.effect === "flash") return "#000000";
+    if (background.effect === "flash" || background.effect === "aura") return "#000000";
     // Silk's selected color is the highlight, not the average of the folds.
     if (background.effect === "silk") return mix(background.from, { r: 0, g: 0, b: 0 }, 0.5);
   }

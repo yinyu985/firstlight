@@ -1,4 +1,13 @@
-import { canonicalSettings, type SyncedSettings } from "../shared/model";
+import { DEFAULT_AURA } from "../shared/dynamicEffects";
+import { canonicalSettings, DEFAULT_SETTINGS, type SyncedSettings } from "../shared/model";
+
+// Only for Online without saved settings or a snapshot. Extension defaults stay independent.
+export const ONLINE_DEFAULT_SETTINGS = canonicalSettings({
+  ...DEFAULT_SETTINGS,
+  background: DEFAULT_AURA,
+  clockPosition: "center",
+  features: { ...DEFAULT_SETTINGS.features, searchPosition: "center", searchText: "center" }
+});
 
 // These groups contain only scalar preferences. A changed font size, for
 // example, should not also replace the other device's text color.

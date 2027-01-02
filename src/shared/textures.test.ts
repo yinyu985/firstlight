@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS, normalizeSettings, snapshotFrom } from "./model";
-import { parseSnapshot } from "./snapshot";
+import { parseSnapshot, parseSnapshotWithDiagnostics } from "./snapshot";
 import { DEFAULT_TEXTURE, TEXTURE_DEFINITIONS, TEXTURE_TYPES, getTextureDefinition, normalizeTexture, textureCssVariables, textureDefaults } from "./textures";
 
 describe("texture overlay", () => {
@@ -35,6 +35,19 @@ describe("texture overlay", () => {
       opacity: 0.55
     });
   });
+
+  it.each(["verticalLines", "horizontalLines", "verticalStripes", "horizontalStripes", "diagonalLines"])(
+    "disables retired texture %s without discarding other settings",
+    (type) => {
+      const saved = snapshotFrom([], { ...DEFAULT_SETTINGS, background: { type: "solid", color: "#123456" } });
+      const config = { ...saved.config, texture: { type, color: "#abcdef", size: 60, opacity: 0.5 } };
+      const expected = { ...config, texture: { ...config.texture, type: "none" } };
+      expect(normalizeSettings(config)).toEqual(expected);
+      const { snapshot, settingsRepairFields } = parseSnapshotWithDiagnostics(JSON.stringify({ ...saved, config }));
+      expect(snapshot.config).toEqual(expected);
+      expect(settingsRepairFields).toEqual(["texture.type"]);
+    }
+  );
 
   it("produces the CSS variables used by the overlay rules", () => {
     expect(textureCssVariables({ type: "topographic", color: "#123456", size: 500, opacity: 0.4 })).toEqual({

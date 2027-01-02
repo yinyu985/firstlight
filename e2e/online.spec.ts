@@ -120,7 +120,12 @@ test("starts the online app", async ({ page }) => {
 
   await expect(page).toHaveTitle("Firstlight Online");
   await expect(page.getByRole("textbox", { name: "Search bookmarks" })).toBeVisible();
-  await expect(page.getByText("Connect a GitHub token to read your snapshot")).toBeVisible();
+  const connect = page.getByRole("button", { name: "Connect bookmarks" });
+  await expect(connect).toHaveAttribute("title", "Connect a GitHub token to read your snapshot");
+  await connect.click();
+  await expect(page.getByRole("textbox", { name: "GitHub token" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(connect).toBeFocused();
   await expect(page.getByRole("button", { name: "Open settings" })).toBeVisible();
   expect(pageErrors).toEqual([]);
 });
@@ -154,7 +159,7 @@ test("pickers support keyboard navigation and Escape closes the picker before th
   const trigger = page.getByRole("button", { name: "Search text position" });
   await trigger.focus();
   await page.keyboard.press("ArrowDown");
-  await expect(page.getByRole("option", { name: "LEFT", exact: true })).toBeFocused();
+  await expect(page.getByRole("option", { name: "CENTER", exact: true })).toBeFocused();
   await page.keyboard.press("End");
   await expect(page.getByRole("option", { name: "RIGHT", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");

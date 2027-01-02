@@ -150,16 +150,50 @@ test("texture overlay renders a saved texture and can be changed from settings",
   await page.screenshot({ path: testInfo.outputPath("texture-topographic.png") });
 
   await page.getByRole("button", { name: "Open settings" }).click();
-  await page.getByRole("button", { name: "Texture overlay" }).click();
-  await page.getByRole("option", { name: "Grid" }).click();
+  const trigger = page.getByRole("button", { name: "Texture overlay" });
+  await trigger.click();
+  const menu = page.getByRole("listbox", { name: "Texture overlay" });
+  await expect(trigger).toHaveCSS("width", "132px");
+  await expect(menu).toHaveCSS("width", "132px");
+  await expect(menu).toHaveCSS("scrollbar-width", "none");
+  await expect(menu.getByRole("option")).toHaveCount(16);
+  expect(await menu.evaluate((node) => node.scrollWidth === node.clientWidth && node.scrollHeight > node.clientHeight)).toBe(true);
+  await page.keyboard.press("End");
+  await expect(menu.getByRole("option", { name: "Honeycomb" })).toBeInViewport();
+  await page.getByRole("option", { name: "Grid", exact: true }).click();
   await expect(overlay).toHaveAttribute("data-texture", "grid");
   await expect(overlay).toHaveCSS("--texture-size", "30px");
   await expect(overlay).toHaveCSS("--texture-opacity", "0.4");
-  await page.getByRole("slider", { name: "Texture opacity" }).evaluate((node) => {
-    const input = node as HTMLInputElement;
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-    setter?.call(input, "0.8");
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  });
+  await page.getByRole("slider", { name: "Texture opacity" }).fill("0.8");
+  await page.getByRole("slider", { name: "Texture density" }).fill("55");
+  await page.getByLabel("Texture color").fill("#123456");
+  await trigger.click();
+  await menu.getByRole("option", { name: "Grid", exact: true }).click();
   await expect(overlay).toHaveCSS("opacity", "0.8");
+  await expect(overlay).toHaveCSS("--texture-size", "55px");
+  await expect(overlay).toHaveCSS("--texture-color", "#123456");
+});
+
+test("Chinese texture menu fits two columns and density changes the isometric tile", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 420 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Open settings" }).click();
+  await page.getByRole("button", { name: "中文", exact: true }).click();
+  const trigger = page.getByRole("button", { name: "纹理叠加" });
+  await trigger.click();
+  const menu = page.getByRole("listbox", { name: "纹理叠加" });
+  await expect(menu).toHaveCSS("width", "132px");
+  await expect(menu).toHaveCSS("scrollbar-width", "none");
+  await expect(menu.getByRole("option")).toHaveCount(16);
+  expect(await menu.evaluate((node) => node.scrollWidth === node.clientWidth && node.scrollHeight === node.clientHeight)).toBe(true);
+  await expect(menu.getByRole("option", { name: "蜂巢" })).toBeInViewport({ ratio: 1 });
+  await menu.getByRole("option", { name: "等轴测" }).click();
+  const overlay = page.locator(".texture-overlay");
+  await expect(overlay).toHaveCSS("background-size", /^44px 77px/);
+  await page.getByRole("slider", { name: "纹理密度" }).fill("60");
+  await expect(overlay).toHaveCSS("background-size", /^88px 154px/);
+  await trigger.click();
+  await menu.getByRole("option", { name: "颗粒", exact: true }).click();
+  await expect(page.getByLabel("纹理颜色")).toHaveCount(0);
+  await expect(page.getByRole("slider", { name: "纹理密度" })).toHaveValue("220");
 });

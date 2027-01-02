@@ -69,7 +69,7 @@ export interface DynamicEffectDefinition {
   defaultParameters: DynamicEffectParameters;
 }
 
-export const DYNAMIC_EFFECTS = ["flow", "silk", "smoke", "cells", "flash", "dotGrid", "lightPillar", "galaxy", "snow", "neuroNoise"] as const;
+export const DYNAMIC_EFFECTS = ["flow", "silk", "aura", "smoke", "cells", "flash", "dotGrid", "lightPillar", "galaxy", "snow", "neuroNoise"] as const;
 
 export type DynamicEffect = (typeof DYNAMIC_EFFECTS)[number];
 
@@ -265,6 +265,25 @@ const SILK_SPEC = effectSpec(
   { min: 0, max: 20, step: 0.1, defaultValue: 9, label: "流动速度", hint: "控制丝绸褶皱向前流动的快慢" },
   SILK_PARAMETERS
 );
+const AURA_SPEC = effectSpec(
+  "aura",
+  "AURA",
+  { min: 0, max: 3, step: 0.05, defaultValue: 1, label: "流动速度", hint: "控制四团光晕的流动和呼吸速度，设为 0 时静止" },
+  [
+    withHint(color("thirdColor", "第三种光晕颜色", "#d38422"), "初始位于右上方，默认为琥珀色"),
+    withHint(color("fourthColor", "第四种光晕颜色", "#be1e31"), "初始位于右下方，默认为深红色")
+  ]
+);
+export const DEFAULT_AURA = {
+  type: "dynamic",
+  effect: "aura",
+  from: "#0e49b6",
+  to: "#0a9770",
+  angle: 145,
+  speed: AURA_SPEC.speed.defaultValue,
+  parameters: AURA_SPEC.defaultParameters
+} as const;
+
 const DOT_GRID_SPEC = effectSpec(
   "dotGrid",
   "DOT",
@@ -305,6 +324,7 @@ const SMOKE_SPEC = effectSpec(
 export const DYNAMIC_EFFECT_DEFINITIONS: readonly DynamicEffectDefinition[] = [
   FLOW_SPEC,
   SILK_SPEC,
+  AURA_SPEC,
   SMOKE_SPEC,
   CELLS_SPEC,
   FLASH_SPEC,

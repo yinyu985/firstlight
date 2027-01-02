@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { GistClient, GitHubError, normalizeGitHubToken } from "../shared/gist";
 import { cleanDataBookmarks, createDataBookmarkId, dataBookmarkViewerUrl, stageDataBookmark } from "../shared/dataBookmarkStore";
-import { DEFAULT_SETTINGS, canonicalSettings, type Snapshot, type SyncedSettings } from "../shared/model";
+import { canonicalSettings, type Snapshot, type SyncedSettings } from "../shared/model";
 import type { AppState } from "../shared/protocol";
 import { inspectSettings, settingsRepairMessage } from "../shared/snapshot";
 import { isDataBookmarkUrl } from "../shared/url";
@@ -20,7 +20,7 @@ import { readOnlineToken, saveOnlineToken, TOKEN_KEY } from "./tokenStorage";
 import { clearSilkPoster } from "./silkPoster";
 import { ONLINE_SETTINGS_KEY as SETTINGS_KEY, startupLanguage } from "./i18n";
 import { localizeMessage } from "./messageTranslations";
-import { applySettingsChanges } from "./onlineSettings";
+import { applySettingsChanges, ONLINE_DEFAULT_SETTINGS } from "./onlineSettings";
 
 const EMPTY_MESSAGE = "No Firstlight Gist found";
 
@@ -42,7 +42,7 @@ function writeStorage(key: string, value: string | undefined): boolean {
   }
 }
 
-function localSettings(language = DEFAULT_SETTINGS.language, raw = readStorage(SETTINGS_KEY)): SyncedSettings | undefined {
+function localSettings(language = ONLINE_DEFAULT_SETTINGS.language, raw = readStorage(SETTINGS_KEY)): SyncedSettings | undefined {
   if (!raw) return undefined;
   try {
     const parsed = JSON.parse(raw);
@@ -51,7 +51,7 @@ function localSettings(language = DEFAULT_SETTINGS.language, raw = readStorage(S
     if (parsed && !Object.hasOwn(parsed, "language")) settings.language = language;
     return settings;
   } catch {
-    return DEFAULT_SETTINGS;
+    return ONLINE_DEFAULT_SETTINGS;
   }
 }
 
@@ -66,7 +66,7 @@ function onlineState(
     target: "online",
     bookmarks: snapshot?.bookmarks ?? [],
     notes: snapshot?.notes ?? [],
-    settings: localSettings(snapshot?.config.language) ?? snapshot?.config ?? DEFAULT_SETTINGS,
+    settings: localSettings(snapshot?.config.language) ?? snapshot?.config ?? ONLINE_DEFAULT_SETTINGS,
     sync: { phase: snapshot ? "synced" : "local-only", message, gistId: file?.gistId },
     openSetupOnLaunch: false,
     gistUrl: file?.gistUrl,
@@ -195,7 +195,7 @@ export function OnlineApp() {
           if (downloaded && snapshot && local && !warning && (reason === "refresh" || (automatic && previousConfig))) {
             const desktop = snapshot.config;
             const initial = typeof settingsAtStart === "string" ? localSettings(previousConfig?.language, settingsAtStart) : settingsAtStart;
-            const base = initial ?? previousConfig ?? DEFAULT_SETTINGS;
+            const base = initial ?? previousConfig ?? ONLINE_DEFAULT_SETTINGS;
             const updated = reason === "refresh" || !previousConfig ? desktop : applySettingsChanges(previousConfig, desktop, base);
             // Edits made after clicking Refresh take precedence over the response.
             next.settings = applySettingsChanges(base, local, updated);
@@ -269,7 +269,7 @@ export function OnlineApp() {
           setError(settingsRepairMessage(inspected.repair, inspected.fields));
         }
       } catch {
-        writeStorage(SETTINGS_KEY, JSON.stringify(DEFAULT_SETTINGS));
+        writeStorage(SETTINGS_KEY, JSON.stringify(ONLINE_DEFAULT_SETTINGS));
         setError("Settings were reset to safe defaults.");
       }
     }
