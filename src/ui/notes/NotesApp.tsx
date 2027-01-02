@@ -1,6 +1,5 @@
 import {
   forwardRef,
-  useCallback,
   useDeferredValue,
   useEffect,
   useImperativeHandle,
@@ -11,7 +10,8 @@ import {
   type PointerEvent as ReactPointerEvent
 } from "react";
 import { ArrowLeft, Check, CodeXml, Plus, Search, Trash2, X } from "lucide-react";
-import { formatNoteDate, useNotes } from "./useNotes";
+import { formatNoteDate, toSyncNote, useNotes } from "./useNotes";
+import { sameNote } from "../../shared/noteEdits";
 import type { SyncNote } from "../../shared/model";
 import { getNoteContentStats } from "./metrics";
 import { scrollbarMetrics, type ScrollbarMetrics } from "../scrollbar";
@@ -444,6 +444,7 @@ export const NotesApp = forwardRef<NotesAppHandle, NotesAppProps>(function Notes
 ) {
   const { t } = useI18n();
   const {
+    notes,
     filteredNotes,
     selectedNote,
     selectedNoteId,
@@ -467,7 +468,8 @@ export const NotesApp = forwardRef<NotesAppHandle, NotesAppProps>(function Notes
   useImperativeHandle(ref, () => ({ pausePersistence, resumePersistence }), [pausePersistence, resumePersistence]);
 
   const windowRef = useRef<HTMLDivElement>(null);
-  const [activeDeleteNoteId, setActiveDeleteNoteId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<SyncNote>();
+  const activeDeleteNoteId = deleteTarget?.id ?? null;
   const [mobilePane, setMobilePane] = useState<"list" | "editor">("list");
   const isMobilePortrait = useMobilePortrait();
   const monospace = useMonospace();
@@ -506,21 +508,19 @@ export const NotesApp = forwardRef<NotesAppHandle, NotesAppProps>(function Notes
     };
   }, []);
 
-  const startDeleteNote = useCallback((noteId: string) => {
-    setActiveDeleteNoteId(noteId);
-  }, []);
-
-  const cancelDeleteNote = () => {
-    setActiveDeleteNoteId(null);
+  const startDeleteNote = (noteId: string) => {
+    const displayed = filteredNotes.find((note) => note.id === noteId);
+    if (displayed) setDeleteTarget(toSyncNote(displayed));
   };
 
-  const confirmDeleteNote = useCallback(
-    (noteId: string) => {
-      deleteNote(noteId);
-      setActiveDeleteNoteId(null);
-    },
-    [deleteNote]
-  );
+  const cancelDeleteNote = () => {
+    setDeleteTarget(undefined);
+  };
+
+  const confirmDeleteNote = (noteId: string) => {
+    if (deleteTarget?.id === noteId) deleteNote(deleteTarget);
+    cancelDeleteNote();
+  };
 
   const listItems = useMemo(
     () => filteredNotes.map((note) => ({ id: note.id, title: note.title, timestamp: sortMode === "created-desc" ? note.createdAt : note.updatedAt })),
@@ -546,12 +546,13 @@ export const NotesApp = forwardRef<NotesAppHandle, NotesAppProps>(function Notes
     });
   };
 
-  useEffect(() => {
-    if (!activeDeleteNoteId) return;
-    if (!filteredNotes.some((note) => note.id === activeDeleteNoteId)) {
-      setActiveDeleteNoteId(null);
+  useLayoutEffect(() => {
+    if (!deleteTarget) return;
+    const live = notes.find((note) => note.id === deleteTarget.id);
+    if (!live || !sameNote(deleteTarget, toSyncNote(live)) || !filteredNotes.some((note) => note.id === deleteTarget.id)) {
+      setDeleteTarget(undefined);
     }
-  }, [activeDeleteNoteId, filteredNotes]);
+  }, [deleteTarget, filteredNotes, notes]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

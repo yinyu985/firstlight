@@ -1,6 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { SyncNote } from "../../shared/model";
-import { sameNotes } from "../../shared/noteEdits";
+import { sameNote, sameNotes } from "../../shared/noteEdits";
 import { canRetrySave } from "../../shared/saveError";
 import type { Note, NoteSortMode } from "./types";
 import { clearNotesState, loadNotesState, saveNotesSortMode, saveNotesState, type StoredNotesState } from "./storage";
@@ -41,7 +41,7 @@ function toUiNote(note: SyncNote): Note {
   };
 }
 
-function toSyncNote(note: Note): SyncNote {
+export function toSyncNote(note: Note): SyncNote {
   return {
     id: note.id,
     name: note.title,
@@ -106,7 +106,7 @@ export interface NotesHook {
   setSortMode: (sortMode: NoteSortMode) => void;
   createNote: () => string;
   selectNote: (noteId: string | null) => void;
-  deleteNote: (noteId: string) => void;
+  deleteNote: (reviewed: SyncNote) => void;
   pausePersistence: () => void;
   resumePersistence: () => void;
   hasNotes: boolean;
@@ -347,7 +347,21 @@ export function useNotes(options: UseNotesOptions = {}): NotesHook {
     saveNotesSortMode(nextMode);
   }, []);
 
-  const deleteNote = useCallback((noteId: string) => {
+  const deleteNote = useCallback((reviewed: SyncNote) => {
+    const noteId = reviewed.id;
+    const live = notesRef.current.find((note) => note.id === noteId);
+    if (!live || !sameNote(reviewed, toSyncNote(live))) return;
+    // A worker broadcast may already have rendered before the editor adopts it in its effect.
+    const incoming = initialNotesRef.current;
+    if (
+      !dirtyRef.current &&
+      incoming &&
+      !sameNote(
+        reviewed,
+        incoming.find((note) => note.id === noteId)
+      )
+    )
+      return;
     const remaining = notesRef.current.filter((note) => note.id !== noteId);
     notesRef.current = remaining;
     dirtyRef.current = true;

@@ -130,6 +130,20 @@ describe("AppShell interactions", () => {
     expect(document.querySelector(".search-results")).toBeNull();
   });
 
+  it("returns to the first result when refining a scrolled search", async () => {
+    const open = vi.fn();
+    const bookmarks = Array.from({ length: 80 }, (_, i) => ({ title: "Guide " + i, url: "https://guide.test/" + i }));
+    mounted = await mountUi(<Harness open={open} bookmarks={bookmarks} />);
+    const field = control<HTMLInputElement>("Search bookmarks");
+    await input(field, "Guide");
+    const results = mounted.host.querySelector<HTMLElement>(".search-results")!;
+    results.scrollTop = 500;
+    await input(field, "Guide 1");
+    expect(results.scrollTop).toBe(0);
+    await key(field, "Enter");
+    expect(open).toHaveBeenCalledExactlyOnceWith("https://guide.test/1");
+  });
+
   it("uses / and Enter outside composition and leaves dialog typing alone", async () => {
     const open = vi.fn();
     mounted = await mountUi(<Harness open={open} />);

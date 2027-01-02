@@ -97,7 +97,7 @@ describe("useNotes", () => {
 
   it("selects a remaining note after deletion without changing its content", () => {
     act(() => current.selectNote("b"));
-    act(() => current.deleteNote("b"));
+    act(() => current.deleteNote(initialNotes[1]));
 
     expect(current.selectedNoteId).toBe("a");
     expect(current.notes).toEqual([expect.objectContaining({ id: "a", content: "Alpha content" })]);

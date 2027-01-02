@@ -11,6 +11,15 @@ import { localizeMessage } from "./messageTranslations";
 
 let serverState: AppState | undefined;
 
+class TokenRecoveryRequired extends SaveError {
+  constructor(
+    message: string,
+    readonly gistId: string
+  ) {
+    super(message, false);
+  }
+}
+
 async function request(message: ExtensionRequest): Promise<AppState> {
   const response = (await chrome.runtime.sendMessage({
     ...message,
@@ -21,6 +30,7 @@ async function request(message: ExtensionRequest): Promise<AppState> {
     if (!serverState) serverState = await request({ type: "GET_STATE" });
     serverState = applyStatePatch(serverState, response.patch);
   }
+  if (!response.ok && response.recoveryGistId && response.error) throw new TokenRecoveryRequired(response.error, response.recoveryGistId);
   if (!response.ok || !serverState) throw new SaveError(response.error ?? "The extension service returned no state", response.retryable !== false);
   return serverState;
 }
@@ -64,6 +74,7 @@ export function ExtensionApp() {
   const ready = useRef(false);
   const restoreInProgress = useRef(false);
   const [error, setError] = useState<string>();
+  const [tokenRecovery, setTokenRecovery] = useState<{ token: string; gistId: string }>();
   const setupRequested = useRef(false);
   const operationPending = useRef(false);
   const pendingSettings = useRef<SyncedSettings | undefined>(undefined);
@@ -254,8 +265,12 @@ export function ExtensionApp() {
           }
         }
         acceptState(await request(message));
+        if (message.type === "SAVE_TOKEN") setTokenRecovery(undefined);
         return true;
       } catch (cause) {
+        if (message.type === "SAVE_TOKEN" && cause instanceof TokenRecoveryRequired) {
+          setTokenRecovery({ token: message.token, gistId: cause.gistId });
+        }
         setError(cause instanceof Error ? cause.message : "Operation failed");
         return false;
       } finally {
@@ -373,8 +388,10 @@ export function ExtensionApp() {
       onOpenBookmark={openBookmark}
       onSaveSettings={saveSettings}
       onImportBookmarks={() => void act({ type: "IMPORT_BOOKMARKS" })}
-      onSaveToken={async (token, rememberToken) => {
-        if (await act({ type: "SAVE_TOKEN", token, rememberToken })) return serverState?.token;
+      recoveryToken={tokenRecovery?.token}
+      onSaveToken={async (token, rememberToken, previousToken) => {
+        const recovery = previousToken && tokenRecovery?.token === token ? { gistId: tokenRecovery.gistId, previousToken } : undefined;
+        if (await act({ type: "SAVE_TOKEN", token, rememberToken, recovery })) return serverState?.token;
       }}
       onUpload={() => void act({ type: "UPLOAD_NOW", target: state.uploadTarget! })}
       onCompareRemote={() => void act({ type: "COMPARE_REMOTE" })}

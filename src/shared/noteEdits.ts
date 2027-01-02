@@ -7,7 +7,7 @@ export interface NoteDraft {
   base: (string | SyncNote)[];
 }
 
-function sameNote(a: SyncNote | undefined, b: SyncNote | undefined): boolean {
+export function sameNote(a: SyncNote | undefined, b: SyncNote | undefined): boolean {
   return (
     a === b ||
     Boolean(a && b && a.id === b.id && a.name === b.name && a.content === b.content && a.createtime === b.createtime && a.updatetime === b.updatetime)

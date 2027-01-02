@@ -370,6 +370,63 @@ describe("extension background integration", () => {
     expect(gistMock.rekey).not.toHaveBeenCalled();
   });
 
+  it.each(["new", "remembered", "session"])("accepts a one-use previous token after session loss (%s migration)", async (mode) => {
+    const local = snapshotFrom([], DEFAULT_SETTINGS, [], LOCAL_TIME);
+    const mock = chromeMock({
+      setupSeen: true,
+      settings: local.config,
+      tokenMigration:
+        mode === "new"
+          ? undefined
+          : {
+              id: "transaction",
+              gistId: "gist-1",
+              token: mode === "remembered" ? "replacement" : undefined,
+              rememberToken: mode === "remembered"
+            }
+    });
+    const { NotesDecryptionError } = await import("../shared/notesEnvelope");
+    vi.stubGlobal("chrome", mock.api);
+    gistMock.discover.mockResolvedValue([remote(local)]);
+    gistMock.read.mockRejectedValue(new NotesDecryptionError());
+    gistMock.rekey.mockImplementation(async (_id, old, beforeWrite) => {
+      if (old !== "expired") throw new NotesDecryptionError();
+      await beforeWrite?.();
+      return remote(local);
+    });
+    await import("./background");
+    const listener = mock.messageListeners[0];
+    const save = { type: "SAVE_TOKEN", token: "replacement", rememberToken: true } as const;
+    if (mode === "session") {
+      // The first credential entered after a restart might also be wrong.
+      expect((await sendRequest(listener, { ...save, token: "mistyped" })).ok).toBe(false);
+    }
+    expect(await sendRequest(listener, save)).toMatchObject({ ok: false, recoveryGistId: "gist-1" });
+    const retry = (previousToken: string) => sendRequest(listener, { ...save, recovery: { gistId: "gist-1", previousToken } });
+    expect(await retry("wrong")).toMatchObject({ ok: false, recoveryGistId: "gist-1" });
+    const result = await retry(" ‘expired’ ");
+    expect(result.ok).toBe(true);
+    expect(mock.getStored().token).toBe("replacement");
+    expect(mock.getStored().tokenMigration).toBeUndefined();
+    expect(gistMock.create).not.toHaveBeenCalled();
+    for (const payload of [result, mock.storageSet.mock.calls, mock.api.storage.session.set.mock.calls, mock.api.runtime.sendMessage.mock.calls]) {
+      expect(JSON.stringify(payload)).not.toContain("expired");
+    }
+  });
+
+  it("refuses to migrate a different or missing Gist after requesting the previous token", async () => {
+    const mock = chromeMock({ setupSeen: true });
+    vi.stubGlobal("chrome", mock.api);
+    await import("./background");
+    const retry = { type: "SAVE_TOKEN", token: "replacement", recovery: { gistId: "gist-1", previousToken: "expired" } } as const;
+    expect((await sendRequest(mock.messageListeners[0], retry)).ok).toBe(false);
+    gistMock.discover.mockResolvedValue([{ gistId: "gist-2", updatedAt: REMOTE_TIME }]);
+    expect((await sendRequest(mock.messageListeners[0], retry)).ok).toBe(false);
+    expect(gistMock.create).not.toHaveBeenCalled();
+    expect(gistMock.rekey).not.toHaveBeenCalled();
+    expect(gistMock.read).not.toHaveBeenCalled();
+  });
+
   it("journals a failed token rekey, blocks uploads and resumes after Worker restart", async () => {
     const local = snapshotFrom([], DEFAULT_SETTINGS, [], LOCAL_TIME);
     const state = await connectedState(local);
@@ -1266,6 +1323,45 @@ describe("extension background integration", () => {
     expect(response.error).toContain("out of date");
     expect(gistMock.update).not.toHaveBeenCalled();
     expect(response.state?.diff?.right.bookmarks).toEqual(second.bookmarks);
+  });
+
+  it("preserves the server's retry deadline across edits, worker restart and a suspended upload", async () => {
+    const base = snapshotFrom([], DEFAULT_SETTINGS, [], LOCAL_TIME);
+    const mock = chromeMock(await connectedState(base));
+    const retryAt = Date.now() + 3600_000;
+    vi.stubGlobal("chrome", mock.api);
+    gistMock.read.mockRejectedValueOnce(new GitHubError("rate limited", 429, undefined, retryAt, true)).mockResolvedValue(remote(base));
+    await import("./background");
+    const listener = mock.messageListeners[0];
+    await sendRequest(listener, { type: "SAVE_SETTINGS", settings: { ...DEFAULT_SETTINGS, language: "zh" } });
+    await vi.advanceTimersByTimeAsync(10000);
+    await vi.waitFor(() => expect(mock.getStored().pendingUpload?.dueAt).toBe(retryAt));
+    const notes = [{ id: "note", name: "Note", content: "latest", createtime: LOCAL_TIME, updatetime: LOCAL_TIME }];
+    await sendRequest(listener, { type: "SAVE_NOTES", base: [], notes });
+    expect(mock.getStored().pendingUpload?.dueAt).toBe(retryAt);
+    await mock.api.bookmarks.create({ parentId: "1", url: "https://example.test", title: "Bookmark" });
+    mock.bookmarkListeners.created.mock.calls[0][0]();
+    await vi.advanceTimersByTimeAsync(200);
+    await vi.waitFor(() => expect(mock.getStored().bookmarkBarHash).toBeDefined());
+    expect(mock.alarmsCreate).toHaveBeenLastCalledWith("firstlight-pending-upload", { when: retryAt });
+    await vi.advanceTimersByTimeAsync(11000);
+    expect(gistMock.read).toHaveBeenCalledTimes(1);
+    // A manual comparison can suspend the scheduled upload, but must not shorten its wait.
+    await sendRequest(listener, { type: "COMPARE_REMOTE" });
+    const changed = await sendRequest(listener, { type: "SAVE_SETTINGS", settings: { ...DEFAULT_SETTINGS, openTarget: "current-tab" } });
+    await sendRequest(listener, { type: "CLEAR_DIFF", diffId: changed.state!.diff!.id });
+    expect(mock.getStored().pendingUpload?.dueAt).toBe(retryAt);
+    const restartAt = Date.now();
+    vi.clearAllTimers();
+    vi.setSystemTime(restartAt);
+    vi.resetModules();
+    await import("./background");
+    await sendRequest(mock.messageListeners[1], { type: "SAVE_SETTINGS", settings: DEFAULT_SETTINGS });
+    await vi.advanceTimersByTimeAsync(retryAt - Date.now() - 1);
+    expect(gistMock.read).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    await vi.waitFor(() => expect(mock.getStored().sync?.phase).toBe("synced"));
+    expect(gistMock.update).toHaveBeenCalledExactlyOnceWith("gist-1", expect.objectContaining({ notes }), expect.anything());
   });
 
   it("keeps a failed automatic upload pending with bounded backoff", async () => {

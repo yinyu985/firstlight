@@ -6,6 +6,7 @@ import {
   SETTINGS_VERSION,
   type BookmarkItem,
   type DiffPayload,
+  type PendingUpload,
   type RecoveryPoint,
   type RecoveryReason,
   type Snapshot,
@@ -16,7 +17,7 @@ import {
   eastEightTimestamp,
   settingsFromSnapshot
 } from "../shared/model";
-import type { AppState, ExtensionRequest, ExtensionResponse, StoredState } from "../shared/protocol";
+import type { AppState, ExtensionRequest, ExtensionResponse, StoredState, TokenRecovery } from "../shared/protocol";
 import { parseExtensionRequest } from "../shared/requestValidation";
 import {
   inspectSettings,
@@ -54,7 +55,10 @@ let openSetupOnLaunch = false;
 let pendingUploadRunning = false;
 
 class HandledOperationError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly recoveryGistId?: string
+  ) {
     super(message);
     this.name = "HandledOperationError";
   }
@@ -107,10 +111,16 @@ function waitingForUpload(): Pick<StoredState, "sync" | "toast"> {
 
 type PendingDiff = NonNullable<StoredState["pendingDiff"]>;
 
+function uploadAfterEdit(previous?: PendingUpload): PendingUpload {
+  const dueAt = Date.now() + UPLOAD_DEBOUNCE_MS;
+  const retryAt = previous?.retryAt;
+  return retryAt && retryAt > dueAt ? { dueAt: retryAt, retryAt, attempts: 0 } : { dueAt, attempts: 0 };
+}
+
 function remoteDiff(left: Snapshot, remote: Pick<RemoteSnapshot, "gistId" | "updatedAt" | "snapshot">, leftHash: string, rightHash: string): PendingDiff {
   const previous = memory.pendingDiff;
   const suspended = previous?.resumeUpload;
-  const resumeUpload = suspended && previous.leftHash !== leftHash ? { dueAt: Date.now() + UPLOAD_DEBOUNCE_MS, attempts: 0 } : suspended;
+  const resumeUpload = suspended && previous.leftHash !== leftHash ? uploadAfterEdit(suspended) : suspended;
   return {
     id: createDiffId("remote", leftHash, rightHash, remote.updatedAt),
     source: "remote",
@@ -302,7 +312,7 @@ async function commitBaseline(snapshot: Snapshot, remote: RemoteSnapshot, comple
     gistId: remote.gistId,
     gistUrl: remote.htmlUrl,
     pendingDiff: undefined,
-    pendingUpload: changedSinceUpload ? (memory.pendingUpload ?? { dueAt: Date.now() + UPLOAD_DEBOUNCE_MS, attempts: 0 }) : undefined,
+    pendingUpload: changedSinceUpload ? (memory.pendingUpload ?? uploadAfterEdit()) : undefined,
     sync: {
       phase: changedSinceUpload ? "local-only" : "synced",
       message: changedSinceUpload ? "New local changes are waiting to upload" : "Synced",
@@ -446,34 +456,43 @@ async function resolveGist(client: GistClient): Promise<RemoteSnapshot | undefin
   return client.read(newest.gistId);
 }
 
-async function saveToken(input: string, rememberToken: boolean): Promise<void> {
+async function saveToken(input: string, rememberToken: boolean, recovery?: TokenRecovery): Promise<void> {
   assertRestoreComplete();
   const token = normalizeGitHubToken(input) || undefined;
+  const oldToken = recovery ? normalizeGitHubToken(recovery.previousToken) : memory.token;
   const pending = memory.tokenMigration;
+  const changedTarget = "The Gist connection changed. Compare local and remote data again.";
+  if (recovery && (!token || !oldToken || (pending && pending.gistId !== recovery.gistId))) {
+    throw new HandledOperationError(changedTarget);
+  }
   if (pending && (!token || (pending.token && pending.token !== token))) {
     throw new HandledOperationError("Token migration is incomplete. Save the same replacement token to resume before changing connections.");
   }
-  if (!pending && token === memory.token && memory.gistId && (memory.syncEnabled || memory.pendingDiff)) {
+  if (!pending && !recovery && token === memory.token && memory.gistId && (memory.syncEnabled || memory.pendingDiff)) {
     await queueLocal(() => commitMemory({ rememberToken }));
     return;
   }
+  let targetGistId = pending?.gistId;
   try {
     let remote: RemoteSnapshot | undefined;
     if (token) {
       const client = new GistClient(token);
       if (pending) {
-        // Refresh a session credential that was lost at browser shutdown before retrying.
-        await queueLocal(() => commitMemory({ tokenMigration: { ...pending, token }, syncEnabled: false, pendingUpload: undefined }));
-        remote = await client.rekey(pending.gistId, memory.token);
+        // A mistyped credential after session loss must not lock the journal to that value.
+        remote = pending.token
+          ? await client.rekey(pending.gistId, oldToken)
+          : await client.rekey(pending.gistId, oldToken, () => queueLocal(() => commitMemory({ tokenMigration: { ...pending, token } })));
       } else {
         const found = await client.discover();
         const newest = found.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
+        targetGistId = newest?.gistId;
+        if (recovery && recovery.gistId !== targetGistId) throw new HandledOperationError(changedTarget);
         if (newest) {
           try {
             remote = await client.read(newest.gistId);
           } catch (error) {
-            if (!(error instanceof NotesDecryptionError) || !memory.token) throw error;
-            remote = await client.rekey(newest.gistId, memory.token, async () => {
+            if (!(error instanceof NotesDecryptionError) || !oldToken) throw error;
+            remote = await client.rekey(newest.gistId, oldToken, async () => {
               cancelScheduledUpload(true);
               await queueLocal(() =>
                 commitMemory({
@@ -511,7 +530,7 @@ async function saveToken(input: string, rememberToken: boolean): Promise<void> {
     const message = `${errorMessage(error)}${memory.tokenMigration ? " Token migration is incomplete; save the replacement token again to resume." : ""}`;
     await setStatusBestEffort({ phase: "error", message, gistId: memory.gistId });
     // A bad *replacement* credential must not deactivate or erase the old connection.
-    throw new HandledOperationError(message);
+    throw new HandledOperationError(message, error instanceof NotesDecryptionError ? targetGistId : undefined);
   }
 }
 
@@ -699,7 +718,7 @@ function scheduleUpload(): void {
     return;
   }
   cancelScheduledUpload();
-  memory.pendingUpload = { dueAt: Date.now() + UPLOAD_DEBOUNCE_MS, attempts: 0 };
+  memory.pendingUpload = uploadAfterEdit(memory.pendingUpload);
   Object.assign(memory, waitingForUpload());
 }
 
@@ -751,7 +770,8 @@ function triggerPendingUpload(): void {
       }
       const attempts = memory.pendingUpload.attempts + 1;
       const retryDelay = Math.min(UPLOAD_RETRY_MAX_MS, UPLOAD_DEBOUNCE_MS * 2 ** Math.min(attempts, 5));
-      memory.pendingUpload = { dueAt: Math.max(Date.now() + retryDelay, error instanceof GitHubError ? (error.retryAt ?? 0) : 0), attempts };
+      const retryAt = error instanceof GitHubError ? error.retryAt : undefined;
+      memory.pendingUpload = { dueAt: Math.max(Date.now() + retryDelay, retryAt ?? 0), attempts, retryAt };
       await setStatusBestEffort({ phase: "error", message: errorMessage(error), gistId: memory.gistId });
     }
   })
@@ -1024,8 +1044,13 @@ function ensurePendingDiffReady(): Promise<void> {
   return pendingDiffLoading;
 }
 
-function validUpload(upload: NonNullable<StoredState["pendingUpload"]>): boolean {
-  return Number.isFinite(upload.dueAt) && Number.isInteger(upload.attempts) && upload.attempts >= 0;
+function validUpload(upload: PendingUpload): boolean {
+  return (
+    Number.isFinite(upload.dueAt) &&
+    Number.isInteger(upload.attempts) &&
+    upload.attempts >= 0 &&
+    (upload.retryAt === undefined || (Number.isFinite(upload.retryAt) && upload.retryAt <= upload.dueAt))
+  );
 }
 
 async function initialize(): Promise<void> {
@@ -1159,7 +1184,7 @@ async function saveLocalData(patch: Pick<StoredState, "notes" | "settings">): Pr
     localUpdatedAt,
     pendingUpload:
       !memory.pendingDiff && !memory.restoreJournal && canAutoUpload(memory.syncEnabled, memory.token, memory.gistId, restoring)
-        ? { dueAt: Date.now() + UPLOAD_DEBOUNCE_MS, attempts: 0 }
+        ? uploadAfterEdit(memory.pendingUpload)
         : undefined
   };
   const diff = memory.pendingDiff;
@@ -1207,7 +1232,7 @@ async function handle(request: ExtensionRequest): Promise<AppState> {
       break;
     }
     case "SAVE_TOKEN":
-      await saveToken(request.token, request.rememberToken ?? false);
+      await saveToken(request.token, request.rememberToken ?? false, request.recovery);
       break;
     case "UPLOAD_NOW":
       if (request.target !== repository.uploadTarget(memory.gistId)) {
@@ -1287,7 +1312,8 @@ chrome.runtime.onMessage.addListener((rawRequest: unknown, _sender, sendResponse
           const retryable =
             !(error instanceof SnapshotValidationError || error instanceof HandledOperationError) &&
             canRetrySave(error instanceof StorageCommitError ? error.cause : error);
-          sendResponse({ ok: false, state: appState(), error: message, retryable });
+          const recoveryGistId = error instanceof HandledOperationError ? error.recoveryGistId : undefined;
+          sendResponse({ ok: false, state: appState(), error: message, retryable, recoveryGistId });
         } catch (responseError) {
           sendResponse({ ok: false, error: `${message}; ${errorMessage(responseError)}` });
         }

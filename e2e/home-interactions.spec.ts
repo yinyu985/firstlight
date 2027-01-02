@@ -19,6 +19,27 @@ function library() {
   return snapshot;
 }
 
+test("refining a scrolled query reveals the bookmark Enter will open", async ({ page, context }) => {
+  const sample = sampleSnapshot();
+  sample.bookmarks = Array.from({ length: 100 }, (_, i) => ({ title: (i < 50 ? "topic " : "topicx ") + i, url: "https://example.test/" + i }));
+  await context.route("https://example.test/**", (route) => route.fulfill({ body: "Bookmark" }));
+  await connectOnline(page, sample);
+  const field = page.getByLabel("Search bookmarks");
+  await field.fill("topic");
+  const first = page.locator(".search-row").first();
+  await expect(first).toHaveText("topic 0");
+  await page.locator(".search-results").evaluate((list) => {
+    list.scrollTop = list.scrollHeight;
+  });
+  await expect(first).not.toBeInViewport();
+  await field.press("x");
+  await expect(first).toHaveText("topicx 50");
+  await expect(first).toBeInViewport();
+  const opened = context.waitForEvent("page");
+  await field.press("Enter");
+  await expect(await opened).toHaveURL("https://example.test/50");
+});
+
 test("search remains anchored across counts, keyboard selection and clearing", async ({ page }, info) => {
   const snapshot = library();
   snapshot.config.features.searchText = "right";

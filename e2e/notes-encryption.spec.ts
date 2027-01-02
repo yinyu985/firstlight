@@ -4,10 +4,72 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { GIST_DESCRIPTION, type SyncNote } from "../src/shared/model";
-import { decodeGistSnapshot } from "../src/shared/notesEnvelope";
+import { decodeGistSnapshot, encodeGistSnapshot } from "../src/shared/notesEnvelope";
+import { sampleSnapshot } from "./fixtures";
 import type { ExtensionRequest, ExtensionResponse } from "../src/shared/protocol";
 
 const request = (page: Page, message: ExtensionRequest): Promise<ExtensionResponse> => page.evaluate((message) => chrome.runtime.sendMessage(message), message);
+
+test("an extension without a saved credential can migrate using an expired token only for local decryption", async () => {
+  const profile = await mkdtemp(join(tmpdir(), "firstlight-recover-"));
+  const context = await launchExtensionContext(profile, resolve(import.meta.dirname, "../dist/extension"));
+  try {
+    const previous = "test-revoked-secret";
+    const replacement = "test-replacement";
+    const snapshot = sampleSnapshot();
+    let content = await encodeGistSnapshot(snapshot, previous);
+    let writes = 0;
+    await context.route("https://api.github.com/**", async (route) => {
+      const req = route.request();
+      expect(req.headers().authorization).toBe("Bearer " + replacement);
+      expect(req.postData() ?? "").not.toContain(previous);
+      if (req.method() === "PATCH") {
+        content = req.postDataJSON().files["firstlight.json"].content;
+        writes++;
+      } else expect(req.method()).toBe("GET");
+      const path = new URL(req.url()).pathname;
+      const gist = {
+        id: "recover",
+        owner: { id: 19 },
+        public: false,
+        description: GIST_DESCRIPTION,
+        html_url: "https://gist.github.com/recover",
+        updated_at: "2026-10-01T09:00:00Z",
+        files: { "firstlight.json": { content } }
+      };
+      await route.fulfill({ json: path === "/user" ? gist.owner : path === "/gists" ? [gist] : gist });
+    });
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+    const page = context.pages()[0] ?? (await context.newPage());
+    await page.goto("chrome-extension://" + new URL(worker.url()).host + "/newtab.html");
+    await expect(page.locator(".app")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.getByLabel("Open settings").click();
+    const oldField = page.getByLabel("Previous GitHub token");
+    const save = page.getByRole("button", { name: "SAVE", exact: true });
+    await expect(oldField).toHaveCount(0);
+    await page.getByLabel("GitHub token", { exact: true }).fill(replacement);
+    await save.click();
+    await expect(oldField).toBeVisible();
+    await oldField.fill("incorrect");
+    await save.click();
+    await expect(save).toBeEnabled();
+    await expect(oldField).toHaveValue("");
+    expect(writes).toBe(0);
+    await oldField.fill(previous);
+    await save.click();
+    await expect(oldField).toHaveCount(0);
+    await expect.poll(async () => (await request(page, { type: "GET_STATE" })).state?.token).toBe(replacement);
+    expect(writes).toBe(1);
+    expect((await decodeGistSnapshot(content, replacement)).snapshot.notes).toEqual(snapshot.notes);
+    expect(
+      await page.evaluate(async () => JSON.stringify([localStorage, sessionStorage, await chrome.storage.session.get(), await chrome.storage.local.get()]))
+    ).not.toContain(previous);
+  } finally {
+    await context.close();
+    await rm(profile, { recursive: true, force: true });
+  }
+});
 
 test("large Notes survive extension A → independent extension B → Online, failed rekey and Worker restart", async ({ browser }, testInfo) => {
   test.setTimeout(90_000);

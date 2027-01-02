@@ -33,6 +33,11 @@ export function BookmarkSearch({ index, settings, gridWidth, viewport, bounds, b
   const theme = useLocalPanelTheme(panel, settings.background, settings.foreground.color, visible);
   const frame = searchFrame(gridWidth, viewport, settings.foreground.fontSize, searchPosition, bounds);
 
+  // Enter opens the first match. Reset when the new results actually replace the old ones.
+  useLayoutEffect(() => {
+    if (panel.current) panel.current.scrollTop = 0;
+  }, [deferred]);
+
   useEffect(() => {
     if (blocked) return;
     const outside = (event: PointerEvent) => {

@@ -16,8 +16,19 @@ export function parseExtensionRequest(value: unknown): ExtensionRequest {
   if (DIFF_REQUESTS.has(value.type) && typeof value.diffId === "string" && value.diffId.length > 0) {
     return value as unknown as ExtensionRequest;
   }
-  if (value.type === "SAVE_TOKEN" && typeof value.token === "string" && (value.rememberToken === undefined || typeof value.rememberToken === "boolean"))
-    return value as unknown as ExtensionRequest;
+  if (value.type === "SAVE_TOKEN" && typeof value.token === "string" && (value.rememberToken === undefined || typeof value.rememberToken === "boolean")) {
+    const recovery = value.recovery;
+    if (
+      recovery === undefined ||
+      (isRecord(recovery) &&
+        typeof recovery.gistId === "string" &&
+        recovery.gistId &&
+        typeof recovery.previousToken === "string" &&
+        recovery.previousToken.trim() &&
+        value.token.trim())
+    )
+      return value as unknown as ExtensionRequest;
+  }
   if (value.type === "SAVE_SETTINGS" && isRecord(value.settings)) return value as unknown as ExtensionRequest;
   if (value.type === "SAVE_NOTES" && Array.isArray(value.notes) && Array.isArray(value.base)) return value as unknown as ExtensionRequest;
   throw new Error(`Invalid extension request: ${value.type}`);

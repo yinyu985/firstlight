@@ -81,7 +81,8 @@ interface Props {
   openSetupOnLaunch?: boolean;
   onOpenBookmark: (url: string) => void;
   onSaveSettings?: (settings: SyncedSettings) => void;
-  onSaveToken?: (token: string, rememberToken: boolean) => void | Promise<string | undefined>;
+  recoveryToken?: string;
+  onSaveToken?: (token: string, rememberToken: boolean, previousToken?: string) => void | Promise<string | undefined>;
   onRefresh?: () => void;
   onUpload?: () => void;
   onImportBookmarks?: () => void;
@@ -631,6 +632,7 @@ function ShellContent(props: Props) {
   const settingsTriggerRef = useRef<HTMLButtonElement>(null);
   const connectOrigin = useRef<HTMLButtonElement | null>(null);
   const tokenInputRef = useRef<HTMLInputElement>(null);
+  const previousTokenRef = useRef<HTMLInputElement>(null);
   const settingsDrawerRef = useRef<HTMLElement>(null);
   useSettingsViewport(settingsDrawerRef, settingsOpen);
   const [contentBounds, setContentBounds] = useState<ContentFrame>();
@@ -682,7 +684,10 @@ function ShellContent(props: Props) {
   const tokenChanged = !readonly && state.tokenConfigured && token !== state.token;
   const remoteActionsDisabled = busy || !state.tokenConfigured || tokenChanged;
   const saveToken = async () => {
-    const saved = await props.onSaveToken?.(token, rememberToken);
+    const previous = previousTokenRef.current;
+    const previousToken = previous?.value.trim();
+    if (previous) previous.value = "";
+    const saved = await props.onSaveToken?.(token, rememberToken, previousToken);
     // Re-pasting the active token with quotes or whitespace does not change
     // state.token, so its effect alone cannot restore the normalized value.
     if (saved) setToken((current) => (current === token ? saved : current));
@@ -1636,6 +1641,30 @@ function ShellContent(props: Props) {
                       {state.token && !token.trim() ? t("CLEAR", "清除") : t("SAVE", "保存")}
                     </button>
                   </div>
+                  {!readonly && props.recoveryToken === token && (
+                    <>
+                      <p className="settings-help" id="previous-token-help">
+                        {t(
+                          "Keep the new token above. Enter the previous token below and save again. It is used once to decrypt Notes locally.",
+                          "上方保留新令牌，在下方输入旧令牌后再次保存。旧令牌仅用于本次本地解密，不会保存或发送给 GitHub。"
+                        )}
+                      </p>
+                      <div className="token-row">
+                        <input
+                          ref={previousTokenRef}
+                          type="text"
+                          aria-label={t("Previous GitHub token", "旧 GitHub 令牌")}
+                          aria-describedby="previous-token-help"
+                          placeholder={t("PREVIOUS TOKEN", "旧令牌")}
+                          autoComplete="off"
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
+                          disabled={busy}
+                        />
+                      </div>
+                    </>
+                  )}
                   <label className="token-preference">
                     <input type="checkbox" checked={rememberToken} onChange={(event) => setRememberToken(event.target.checked)} />
                     {t("Remember token on this device", "在此设备上记住令牌")}

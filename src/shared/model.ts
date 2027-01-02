@@ -121,6 +121,8 @@ export interface RestoreJournal {
 export interface PendingUpload {
   dueAt: number;
   attempts: number;
+  /** Server-specified minimum wait, independent of the local edit debounce. */
+  retryAt?: number;
 }
 
 export type SyncPhase = "local-only" | "discovering" | "synced" | "uploading" | "restoring" | "conflict" | "error";

@@ -79,8 +79,9 @@
           重加密，验证后才切换。失败或 Worker 重启后同步暂停，再次保存同一个新 Token 可继续。迁移完成前不能切换其他连接或清空凭证。
         </p>
         <p>
-          迁移凭证各自遵循会话或记住选择，会话结束后可能需要重新输入。旧 Token 即使已撤销仍可在本地解密；字符串丢失则无法解开旧密文。迁移成功后，其他设备和
-          Online 也要改用新 Token；历史密文仍需要当时的 Token。
+          如果重启浏览器后扩展已忘记旧 Token，请先保存新 Token。出现旧令牌输入框时，在下方补填旧 Token，再点「保存」。即使旧 Token
+          已撤销，也能用它在本地解密。补填的值仅用于本次操作，不会保存或发送给 GitHub。若已丢失旧值，就无法解开旧密文。迁移成功后，其他设备和 Online 也要改用新
+          Token。历史密文仍需要当时的 Token。
         </p>
         <h2>断开与删除数据</h2>
         <p>
@@ -183,9 +184,10 @@
           worker restarts, sync pauses. Save the same new token again to resume. You cannot switch connections or clear credentials until migration finishes.
         </p>
         <p>
-          Each token keeps its own session or remember setting during migration. You may need to enter it again after a session ends. A revoked token can still
-          decrypt data locally, but if you lose the token string, you cannot decrypt the old ciphertext. After migration, switch your other devices and Online
-          to the new token. Earlier encrypted revisions still require the token used at the time.
+          If the extension has forgotten the old token after a browser restart, save the new token first. When the previous token field appears, enter the old
+          token there and select Save again. Even a revoked token can decrypt Notes locally. The extension uses this entry once without storing it or sending it
+          to GitHub. If you lose the old token, you cannot decrypt the old ciphertext. After migration, switch your other devices and Online to the new token.
+          Earlier encrypted revisions still require the token used at the time.
         </p>
         <h2>Disconnect and delete data</h2>
         <p>

@@ -210,10 +210,16 @@ test("switching tabs during a Notes edit cannot replay an old list on close", as
     await first.keyboard.down("Delete");
     await first.keyboard.up("Delete");
     await expect(first.getByLabel("Confirm delete Beta")).toBeVisible();
+    await second.getByLabel("Note content").fill("Newer text from the other tab");
+    await expect(first.getByLabel("Confirm delete Beta")).toHaveCount(0);
+    await expect(first.getByLabel("Note title")).toHaveValue("Alpha");
+    await beta.press("Delete");
+    await expect(first.getByLabel("Confirm delete Beta")).toBeVisible();
     await first.getByLabel("Close notes").click();
     await first.reload();
     await first.getByLabel("Open note panel").click();
     await expect(first.locator(".notes-item-title")).toHaveText(["Beta", "Alpha"]);
+    await expect(first.getByLabel("Note content")).toHaveValue("Newer text from the other tab");
   } finally {
     await context.close();
     await rm(profile, { recursive: true, force: true });

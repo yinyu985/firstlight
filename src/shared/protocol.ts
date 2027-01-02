@@ -28,10 +28,16 @@ export interface AppState {
   openSetupOnLaunch: boolean;
 }
 
+/** One-use decryption input for the failed Gist read. Never part of AppState or storage. */
+export interface TokenRecovery {
+  gistId: string;
+  previousToken: string;
+}
+
 export type ExtensionRequest = (
   | { type: "GET_STATE" }
   | { type: "SAVE_SETTINGS"; settings: SyncedSettings }
-  | { type: "SAVE_TOKEN"; token: string; rememberToken?: boolean }
+  | { type: "SAVE_TOKEN"; token: string; rememberToken?: boolean; recovery?: TokenRecovery }
   | ({ type: "SAVE_NOTES" } & NoteDraft)
   | { type: "UPLOAD_NOW"; target: string }
   | { type: "IMPORT_BOOKMARKS" }
@@ -47,6 +53,7 @@ export interface ExtensionResponse {
   state?: AppState;
   patch?: import("./statePatch").StatePatch;
   error?: string;
+  recoveryGistId?: string;
   retryable?: boolean;
 }
 

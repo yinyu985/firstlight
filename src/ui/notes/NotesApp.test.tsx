@@ -51,6 +51,23 @@ it.each(["Delete", "Backspace"])("requires a second deliberate %s on the focused
   expect(onDraft).toHaveBeenCalledExactlyOnceWith([twoNotes[0]]);
 });
 
+it("requires fresh confirmation after another tab edits the deletion target, even with an unchanged timestamp", async () => {
+  const onDraft = vi.fn();
+  mounted = await mountUi(renderNotes("en", twoNotes, { onDraft }));
+  await click(control("Delete Beta"));
+  const alpha = { ...twoNotes[0], content: "Unrelated change" };
+  await mounted.render(renderNotes("en", [alpha, twoNotes[1]], { onDraft }));
+  expect(control("Confirm delete Beta")).toBeDefined();
+  const beta = { ...twoNotes[1], content: "Newer text" };
+  await mounted.render(renderNotes("en", [alpha, beta], { onDraft }));
+  expect(mounted.host.querySelector(".notes-delete-confirm")).toBeNull();
+  const row = mounted.host.querySelector<HTMLButtonElement>(".notes-item-wrap:not(.is-active) .notes-item")!;
+  await key(row, "Delete");
+  expect(onDraft).not.toHaveBeenCalled();
+  await click(control("Confirm delete Beta"));
+  expect(onDraft).toHaveBeenCalledExactlyOnceWith([alpha]);
+});
+
 it("ignores deletion shortcuts in the editor and on unrelated controls", async () => {
   mounted = await mountUi(renderNotes("en", twoNotes));
   await key(control("Note content"), "Backspace");
