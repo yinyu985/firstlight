@@ -16,23 +16,3 @@ export function pageCsp(path: string): string | undefined {
   if (path.endsWith("/") || /\/(?:index|help|privacy)(?:\.html)?$/.test(path)) return APP_CSP;
   return undefined;
 }
-
-export function cloudflareHeaders(): string {
-  const lines = ["/*", ...Object.entries(COMMON_HEADERS).map(([key, value]) => `  ${key}: ${value}`)];
-  for (const path of [
-    "/",
-    "/index.html",
-    "/index",
-    "/help.html",
-    "/help",
-    "/privacy.html",
-    "/privacy",
-    "/data-viewer.html",
-    "/data-viewer",
-    "/data-renderer.html",
-    "/data-renderer"
-  ]) {
-    lines.push(path, `  Content-Security-Policy: ${pageCsp(path)}`);
-  }
-  return lines.join("\n") + "\n";
-}

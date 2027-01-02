@@ -20,7 +20,7 @@
 Firstlight 是一个极简的新标签页，提供两个运行端：
 
 - Chrome 扩展：读取并展示 Chrome Bookmarks，监听浏览器书签变化，并负责与 Gist 交互。
-- Online 网页版：在 Cloudflare Pages、Vercel、GitHub Pages 等静态托管平台运行，读取 Gist 快照并展示。
+- Online 网页版：部署在 GitHub Pages 上，读取 Gist 快照并展示。
 
 产品定位：
 

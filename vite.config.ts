@@ -5,7 +5,7 @@ import { rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import packageJson from "./package.json";
 import { build as buildScript } from "esbuild";
-import { cloudflareHeaders, COMMON_HEADERS, pageCsp } from "./hosting";
+import { COMMON_HEADERS, pageCsp } from "./hosting";
 
 const rootDir = fileURLToPath(new URL(".", import.meta.url));
 
@@ -88,7 +88,6 @@ export default defineConfig(({ mode }) => {
       },
       async generateBundle() {
         this.emitFile({ type: "asset", fileName: "data-renderer.js", source: await rendererScript() });
-        this.emitFile({ type: "asset", fileName: "_headers", source: cloudflareHeaders() });
       }
     });
   }
