@@ -65,7 +65,6 @@ export interface DynamicEffectDefinition {
   supportsAngle: boolean;
   speed: DynamicSpeedSpec;
   parameters: readonly DynamicEffectParameterDefinition[];
-  implemented: boolean;
   defaultParameters: DynamicEffectParameters;
 }
 
@@ -79,7 +78,6 @@ const FLOW_SPEC: DynamicEffectDefinition = {
   supportsAngle: true,
   speed: { min: 10, max: 20, step: 1, defaultValue: 10, integer: true, label: "流动速度", hint: "控制两种颜色流动混合的快慢" },
   parameters: [],
-  implemented: true,
   defaultParameters: {}
 };
 
@@ -120,7 +118,6 @@ const effectSpec = (
   supportsAngle: false,
   speed,
   parameters,
-  implemented: true,
   defaultParameters: defaultsFor(parameters)
 });
 
@@ -149,7 +146,6 @@ const CELLS_SPEC: DynamicEffectDefinition = {
   supportsAngle: true,
   speed: { min: 10, max: 20, step: 1, defaultValue: 10, integer: true, label: "变化速度", hint: "控制细胞纹理持续变形的快慢" },
   parameters: CELLS_PARAMETERS,
-  implemented: true,
   defaultParameters: defaultsFor(CELLS_PARAMETERS)
 };
 
@@ -354,18 +350,6 @@ export function getDynamicEffectDefinition(effect: DynamicEffect): DynamicEffect
   return registry[effect];
 }
 
-export function implementedDynamicEffects(): readonly DynamicEffectDefinition[] {
-  return DYNAMIC_EFFECT_DEFINITIONS.filter((definition) => definition.implemented);
-}
-
-export function isDynamicEffectImplemented(effect: DynamicEffect): boolean {
-  return registry[effect].implemented;
-}
-
-export function defaultDynamicParameters(effect: DynamicEffect): DynamicEffectParameters {
-  return { ...registry[effect].defaultParameters };
-}
-
 export function normalizeDynamicParameters(effect: DynamicEffect, raw: unknown): DynamicEffectParameters {
   const definition = getDynamicEffectDefinition(effect);
   const rawParameters = typeof raw === "object" && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : undefined;
@@ -407,23 +391,8 @@ export function normalizeDynamicParameters(effect: DynamicEffect, raw: unknown):
   return parameters;
 }
 
-export function getDynamicEffectSpeed(effect: DynamicEffect): DynamicSpeedSpec {
-  return registry[effect].speed;
-}
-
 export function normalizeDynamicSpeed(effect: DynamicEffect, speed: unknown): number {
-  const spec = getDynamicEffectSpeed(effect);
-  const base = typeof speed === "number" && Number.isFinite(speed) && speed >= spec.min && speed <= spec.max ? speed : spec.defaultValue;
-  if (spec.integer) {
-    return Math.max(spec.min, Math.min(spec.max, Math.round(base)));
-  }
-  return Math.max(spec.min, Math.min(spec.max, base));
-}
-
-export function isDynamicSpeedValid(effect: DynamicEffect, speed: unknown): speed is number {
-  if (!Number.isFinite(speed as number)) return false;
-  const spec = getDynamicEffectSpeed(effect);
-  if (typeof speed !== "number") return false;
-  if (spec.integer && !Number.isInteger(speed)) return false;
-  return speed >= spec.min && speed <= spec.max;
+  const spec = registry[effect].speed;
+  if (typeof speed !== "number" || !Number.isFinite(speed) || speed < spec.min || speed > spec.max) return spec.defaultValue;
+  return spec.integer ? Math.round(speed) : speed;
 }

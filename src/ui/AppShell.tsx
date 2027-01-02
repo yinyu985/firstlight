@@ -42,7 +42,7 @@ import {
   normalizeDynamicParameters,
   normalizeDynamicSpeed
 } from "../shared/dynamicEffects";
-import { TEXTURE_DEFINITIONS, getTextureDefinition, textureCssVariables, textureDefaults } from "../shared/textures";
+import { TEXTURE_DEFINITIONS, getTextureDefinition, normalizeTexture, textureCssVariables } from "../shared/textures";
 import type { AppState } from "../shared/protocol";
 import { canOpenBookmark } from "../shared/url";
 import { countBookmarkUrls as countUrls, createBookmarkIndex, getBookmarkTitle, searchBookmarkIndex } from "./bookmarks";
@@ -207,7 +207,7 @@ function DynamicEffectPicker({ value, onChange }: { value: DynamicEffect; onChan
   return (
     <Picker
       value={value}
-      options={DYNAMIC_EFFECT_DEFINITIONS.map((effect) => ({ value: effect.id, label: effect.label, disabled: !effect.implemented }))}
+      options={DYNAMIC_EFFECT_DEFINITIONS.map(({ id, label }) => ({ value: id, label }))}
       label={effect("动态背景动效")}
       menuClass="effect-menu"
       onChange={onChange}
@@ -636,8 +636,15 @@ function ShellContent(props: Props) {
   const deferredQuery = useDeferredValue(query);
   const { results, truncated } = useMemo(() => searchBookmarkIndex(bookmarkIndex, deferredQuery), [bookmarkIndex, deferredQuery]);
   const readonly = state.target === "online";
-  const welcome = readonly && !state.tokenConfigured && state.sync.phase === "local-only" && !state.bookmarks.length;
-  const searchPosition = state.settings.features.searchPosition;
+  const empty = state.bookmarks.length === 0;
+  const welcome = readonly && !state.tokenConfigured && state.sync.phase === "local-only" && empty;
+  const searchPosition = bookmarkIndex.length ? state.settings.features.searchPosition : "hidden";
+  const showResults = searchPosition !== "hidden" && searchResultsOpen && Boolean(query.trim());
+  useEffect(() => {
+    if (bookmarkIndex.length) return;
+    setQuery("");
+    setSearchResultsOpen(false);
+  }, [bookmarkIndex.length]);
   const searchText = state.settings.features.searchText;
   const resultAlignment = searchText === "hidden" ? searchPosition : searchText;
   const folderTheme = useMemo(
@@ -689,12 +696,7 @@ function ShellContent(props: Props) {
       if (document.activeElement === document.body) (origin?.isConnected ? origin : settingsTriggerRef.current)?.focus({ preventScroll: true });
     });
   }, []);
-  const searchResultsTheme = useLocalPanelTheme(
-    searchResultsRef,
-    state.settings.background,
-    state.settings.foreground.color,
-    searchPosition !== "hidden" && Boolean(query) && searchResultsOpen
-  );
+  const searchResultsTheme = useLocalPanelTheme(searchResultsRef, state.settings.background, state.settings.foreground.color, showResults);
   const syncToastTheme = useLocalPanelTheme(syncToastRef, state.settings.background, state.settings.foreground.color, hasNotification);
   useEffect(() => {
     if (props.openSetupOnLaunch) setSettingsOpen(true);
@@ -986,9 +988,9 @@ function ShellContent(props: Props) {
         </ErrorBoundary>
       )}
 
-      <section className="center-stage" data-welcome={welcome ? "" : undefined} onClick={(event) => event.stopPropagation()}>
+      <section className="center-stage" data-empty={empty ? "" : undefined} onClick={(event) => event.stopPropagation()}>
         {state.settings.clockPosition !== "hidden" && (
-          <header className={`topline clock-${state.settings.clockPosition}`} style={contentFrameStyle}>
+          <header className={`topline clock-${state.settings.clockPosition}`} style={empty ? undefined : contentFrameStyle}>
             <Clock showSeconds={state.settings.features.clockSeconds} />
           </header>
         )}
@@ -1030,7 +1032,23 @@ function ShellContent(props: Props) {
           </div>
         )}
 
-        {searchPosition !== "hidden" && query.trim() && searchResultsOpen ? (
+        {welcome && (
+          <button
+            className="connect-bookmarks"
+            aria-haspopup="dialog"
+            title={syncHeading}
+            onClick={(event) => {
+              connectOrigin.current = event.currentTarget;
+              setSettingsOpen(true);
+            }}
+          >
+            {t("Connect bookmarks", "连接书签")}
+            <ArrowRight size={14} aria-hidden="true" />
+          </button>
+        )}
+        {empty && !welcome && readonly && state.sync.phase !== "synced" && <div className="empty">{syncHeading}</div>}
+
+        {showResults ? (
           <div
             ref={searchResultsRef}
             className={`search-results search-text-${resultAlignment}`}
@@ -1064,7 +1082,7 @@ function ShellContent(props: Props) {
               </div>
             )}
           </div>
-        ) : (
+        ) : !empty ? (
           <VirtualItems
             className="bookmark-table"
             hostRef={gridRef}
@@ -1075,28 +1093,6 @@ function ShellContent(props: Props) {
             columnGap={gridFit.gap}
             minimumRows={state.settings.layout.rows}
             rowHeight={Math.max(34, state.settings.foreground.fontSize + 22) + 1}
-            empty={
-              <div className="empty table-empty">
-                {welcome ? (
-                  <button
-                    className="connect-bookmarks"
-                    aria-haspopup="dialog"
-                    title={syncHeading}
-                    onClick={(event) => {
-                      connectOrigin.current = event.currentTarget;
-                      setSettingsOpen(true);
-                    }}
-                  >
-                    {t("Connect bookmarks", "连接书签")}
-                    <ArrowRight size={14} aria-hidden="true" />
-                  </button>
-                ) : readonly && state.sync.phase !== "synced" ? (
-                  syncHeading
-                ) : (
-                  t("BOOKMARK BAR IS EMPTY", "书签栏为空")
-                )}
-              </div>
-            }
             renderItem={(item, index) => {
               const folder = item.children !== undefined;
               const active = openFolder === item;
@@ -1128,7 +1124,7 @@ function ShellContent(props: Props) {
               );
             }}
           />
-        )}
+        ) : null}
       </section>
 
       <button
@@ -1423,7 +1419,7 @@ function ShellContent(props: Props) {
                           menuClass="texture-menu"
                           label={t("Texture overlay", "纹理叠加")}
                           onChange={(type) => {
-                            if (type !== texture.type) setTexture(textureDefaults(type));
+                            if (type !== texture.type) setTexture(normalizeTexture({ type }));
                           }}
                         />
                       </div>

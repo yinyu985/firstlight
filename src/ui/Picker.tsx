@@ -4,7 +4,6 @@ import { useI18n } from "./i18n";
 interface Option<T> {
   value: T;
   label: string;
-  disabled?: boolean;
 }
 interface Props<T> {
   value: T;
@@ -27,8 +26,8 @@ export function Picker<T extends string | number>({ value, options, label, displ
   useLayoutEffect(() => {
     if (!open) return;
     const menu = ref.current?.querySelector<HTMLElement>('[role="listbox"]');
-    const selected = menu?.querySelector<HTMLButtonElement>('[role="option"][aria-selected="true"]:not(:disabled)');
-    (selected ?? menu?.querySelector<HTMLButtonElement>('[role="option"]:not(:disabled)'))?.focus();
+    const selected = menu?.querySelector<HTMLButtonElement>('[aria-selected="true"]');
+    (selected ?? menu?.querySelector("button"))?.focus();
     // Focusing the first row alone can leave the rest below the drawer edge.
     menu?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     const outside = (event: PointerEvent) => {
@@ -62,7 +61,7 @@ export function Picker<T extends string | number>({ value, options, label, displ
           return;
         }
         if (!open) return;
-        const items = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('[role="option"]:not(:disabled)') ?? []);
+        const items = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? []);
         const current = items.indexOf(document.activeElement as HTMLButtonElement);
         let next: HTMLButtonElement | undefined;
         if (event.key === "ArrowDown") next = items[(current + 1) % items.length];
@@ -103,7 +102,6 @@ export function Picker<T extends string | number>({ value, options, label, displ
               tabIndex={-1}
               aria-selected={option.value === value}
               className={option.value === value ? "selected" : ""}
-              disabled={option.disabled}
               onClick={() => {
                 onChange(option.value);
                 setOpen(false);

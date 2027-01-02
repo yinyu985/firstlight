@@ -1,23 +1,4 @@
-export const TEXTURE_TYPES = [
-  "none",
-  "grain",
-  "vectorGrain",
-  "diagonalDots",
-  "verticalDots",
-  "topographic",
-  "checkerboard",
-  "isometric",
-  "grid",
-  "diagonalStripes",
-  "aztec",
-  "circuitBoard",
-  "ticTacToe",
-  "endlessClouds",
-  "waves",
-  "honeycomb"
-] as const;
-
-export type TextureType = (typeof TEXTURE_TYPES)[number];
+export type TextureType = (typeof TEXTURE_DEFINITIONS)[number]["type"];
 
 export interface TextureSettings {
   type: TextureType;
@@ -66,7 +47,7 @@ const NONE_RANGES = {
   size: range(1, 1000, 1, 30)
 } as const;
 
-export const TEXTURE_DEFINITIONS: readonly TextureDefinition[] = [
+export const TEXTURE_DEFINITIONS = [
   { type: "none", label: { en: "None", zh: "无" }, ...NONE_RANGES },
   {
     type: "grain",
@@ -130,34 +111,10 @@ export const TEXTURE_DEFINITIONS: readonly TextureDefinition[] = [
     size: range(25, 300, 5, 75),
     color: "#ffffff"
   }
-];
+] as const;
 
-const DEFAULT_TEXTURE_DEFINITION = TEXTURE_DEFINITIONS[0];
-
-export const DEFAULT_TEXTURE: TextureSettings = {
-  type: "none",
-  color: "#ffffff",
-  size: DEFAULT_TEXTURE_DEFINITION.size.defaultValue,
-  opacity: DEFAULT_TEXTURE_DEFINITION.opacity.defaultValue
-};
-
-export function getTextureDefinition(type: TextureType): TextureDefinition {
-  return TEXTURE_DEFINITIONS.find((definition) => definition.type === type) ?? DEFAULT_TEXTURE_DEFINITION;
-}
-
-export function isTextureType(value: unknown): value is TextureType {
-  return typeof value === "string" && (TEXTURE_TYPES as readonly string[]).includes(value);
-}
-
-/** Defaults for switching a texture on: every texture starts from its own range defaults. */
-export function textureDefaults(type: TextureType): TextureSettings {
-  const definition = getTextureDefinition(type);
-  return {
-    type,
-    color: definition.color ?? "#ffffff",
-    size: definition.size.defaultValue,
-    opacity: definition.opacity.defaultValue
-  };
+export function getTextureDefinition(type: unknown): TextureDefinition {
+  return TEXTURE_DEFINITIONS.find((definition) => definition.type === type) ?? TEXTURE_DEFINITIONS[0];
 }
 
 function validColor(value: unknown, fallback: string): string {
@@ -171,12 +128,10 @@ function validInRange(value: unknown, spec: TextureRange): number {
 /** Unknown fields are dropped and invalid values fall back to the selected texture's defaults. */
 export function normalizeTexture(input: unknown): TextureSettings {
   const raw = input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
-  const type = isTextureType(raw.type) ? raw.type : DEFAULT_TEXTURE.type;
-  const definition = getTextureDefinition(type);
-  const fallback = textureDefaults(type);
+  const definition = getTextureDefinition(raw.type);
   return {
-    type,
-    color: validColor(raw.color, fallback.color),
+    type: definition.type,
+    color: validColor(raw.color, definition.color ?? "#ffffff"),
     size: validInRange(raw.size, definition.size),
     opacity: validInRange(raw.opacity, definition.opacity)
   };

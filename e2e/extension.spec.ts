@@ -37,7 +37,8 @@ test("starts the extension app", async () => {
     await page.getByRole("button", { name: "GRADIENT", exact: true }).click();
     await expect(page.locator(".aura")).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("textbox", { name: "Search bookmarks" })).toBeVisible();
+    const search = page.getByRole("textbox", { name: "Search bookmarks" });
+    await expect(search).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Open settings" })).toBeVisible();
 
     await page.evaluate(async () => {
@@ -50,6 +51,7 @@ test("starts the extension app", async () => {
       await chrome.bookmarks.create({ parentId: folder.id, title: "", url: "https://alice.github.io/page" });
     });
     await expect(page.getByRole("button", { name: "Regression bookmark", exact: false })).toBeVisible();
+    await expect(search).toHaveAttribute("placeholder", "SEARCH BOOKMARKS");
     await expect(page.locator(".cell-name").filter({ hasText: /^hupu$/ })).toBeVisible();
     await expect(page.locator(".cell-name").filter({ hasText: /^例子$/ })).toBeVisible();
     const folder = page.getByRole("button", { name: "Attached folder", exact: false });
@@ -61,9 +63,9 @@ test("starts the extension app", async () => {
     await page.getByRole("button", { name: "Search text position" }).click();
     await page.getByRole("option", { name: "HIDE", exact: true }).click();
     await page.keyboard.press("Escape");
-    await page.getByRole("textbox", { name: "Search bookmarks" }).fill("Regression");
+    await search.fill("Regression");
     await expect(page.locator(".search-row")).toHaveText("Regression bookmark");
-    await page.getByRole("textbox", { name: "Search bookmarks" }).fill("例子");
+    await search.fill("例子");
     await expect(page.locator(".search-row")).toHaveText("例子");
     await page.getByRole("button", { name: "Clear search" }).click();
 

@@ -466,19 +466,21 @@ a:focus-visible,
 .cell-link {
   opacity: 0.34;
 }
-.table-empty {
-  grid-column: 1 / -1;
-}
 
-/* The disconnected Online page has no bookmark rows to reserve. */
-.center-stage[data-welcome] .bookmark-table {
-  grid-template-rows: auto;
+.center-stage[data-empty] .topline {
+  margin-bottom: 0;
 }
-.center-stage[data-welcome] .table-empty {
-  padding: 0;
+/* Keep the clock centered independently of the optional connection action. */
+.topline + .connect-bookmarks {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-top: clamp(40px, 14dvh, 144px);
+  white-space: nowrap;
 }
 .center-stage .connect-bookmarks {
-  display: inline-flex;
+  display: flex;
+  margin-inline: auto;
   align-items: center;
   min-height: 44px;
   gap: 8px;
@@ -495,17 +497,6 @@ a:focus-visible,
   color: var(--foreground-color);
   text-decoration: underline;
   text-underline-offset: 4px;
-}
-.center-stage[data-welcome] .search-box {
-  border-color: color-mix(in srgb, var(--foreground-color) 45%, transparent);
-}
-.center-stage[data-welcome] .search-box input::placeholder {
-  color: color-mix(in srgb, var(--foreground-color) 80%, transparent);
-}
-@media (max-width: 720px) {
-  .center-stage[data-welcome] .search-center .search-box {
-    width: min(100%, 320px);
-  }
 }
 
 .folder-popover {
@@ -1636,16 +1627,6 @@ a:focus-visible,
 .picker-menu button.selected {
   color: #8be2ce;
   background: rgba(84, 210, 180, 0.11);
-}
-.picker-menu button:disabled {
-  cursor: not-allowed;
-  color: rgba(190, 218, 211, 0.32);
-  background: transparent;
-}
-.picker-menu button:disabled:hover,
-.picker-menu button:disabled.selected {
-  color: rgba(190, 218, 211, 0.32);
-  background: transparent;
 }
 .picker-menu.clock-menu {
   grid-template-columns: 1fr 1fr;

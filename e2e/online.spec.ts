@@ -119,7 +119,7 @@ test("starts the online app", async ({ page }) => {
   await page.goto("/");
 
   await expect(page).toHaveTitle("Firstlight Online");
-  await expect(page.getByRole("textbox", { name: "Search bookmarks" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Search bookmarks" })).toHaveCount(0);
   const connect = page.getByRole("button", { name: "Connect bookmarks" });
   await expect(connect).toHaveAttribute("title", "Connect a GitHub token to read your snapshot");
   await connect.click();

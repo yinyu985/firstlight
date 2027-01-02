@@ -27,13 +27,13 @@ for (const [locale, expected] of [
     test("System only resolves to Chinese or English", async ({ page }) => {
       await page.goto("/");
       await expect(page.locator("html")).toHaveAttribute("lang", expected);
-      await expect(page.locator(".search-box input")).toHaveAttribute("placeholder", expected === "en" ? "SEARCH BOOKMARKS" : "搜索书签");
+      await expect(page.locator(".connect-bookmarks")).toHaveText(expected === "en" ? "Connect bookmarks" : "连接书签");
       await page.locator(".settings-trigger").click();
       await expect(page.getByRole("button", { name: expected === "en" ? "System" : "跟随系统", exact: true })).toHaveAttribute("aria-pressed", "true");
       await page.getByRole("button", { name: expected === "en" ? "中文" : "English", exact: true }).click();
       await expect(page.locator("html")).toHaveAttribute("lang", expected === "en" ? "zh-CN" : "en");
       await page.reload();
-      await expect(page.locator(".search-box input")).toHaveAttribute("placeholder", expected === "en" ? "搜索书签" : "SEARCH BOOKMARKS");
+      await expect(page.locator(".connect-bookmarks")).toHaveText(expected === "en" ? "连接书签" : "Connect bookmarks");
     });
   });
 }

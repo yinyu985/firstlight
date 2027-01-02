@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { connectOnline, sampleSnapshot } from "./fixtures";
 
-test("fresh Online centers the clock and search over a live, adjustable Aura", async ({ page }, testInfo) => {
+test("fresh Online centers the clock above the connection action over a live, adjustable Aura", async ({ page }, testInfo) => {
   await page.goto("/");
   const canvas = page.locator(".aura canvas[width]");
   await expect(canvas).toBeVisible();
@@ -13,15 +13,16 @@ test("fresh Online centers the clock and search over a live, adjustable Aura", a
     [390, 844]
   ]) {
     await page.setViewportSize({ width, height });
-    for (const selector of [".clock-center time", ".search-center .search-box", ".search-text-center input"]) {
-      await expect
-        .poll(async () => {
-          const bounds = (await page.locator(selector).boundingBox())!;
-          return Math.abs(bounds.x + bounds.width / 2 - width / 2);
-        })
-        .toBeLessThan(1);
-    }
-    await expect(page.locator(".search-box input")).toHaveCSS("text-align", "center");
+    await expect(page.locator(".search-shell, .bookmark-table")).toHaveCount(0);
+    await expect(async () => {
+      const clock = (await page.locator(".clock-center time").boundingBox())!;
+      const connect = (await page.getByRole("button", { name: "Connect bookmarks" }).boundingBox())!;
+      expect(Math.abs(clock.x + clock.width / 2 - width / 2)).toBeLessThan(1);
+      expect(Math.abs(clock.y + clock.height / 2 - height / 2)).toBeLessThan(1);
+      expect(Math.abs(connect.x + connect.width / 2 - width / 2)).toBeLessThan(1);
+      expect(connect.y - clock.y - clock.height).toBeGreaterThan(90);
+      expect(connect.y + connect.height).toBeLessThan(height);
+    }).toPass({ timeout: 3000 });
     await page.screenshot({ path: testInfo.outputPath(`aura-${width}.png`) });
   }
   await page.emulateMedia({ reducedMotion: "reduce" });

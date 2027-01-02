@@ -53,6 +53,9 @@ describe("strict snapshot normalization", () => {
   it("ensures every range default is representable by its input step", () => {
     for (const effect of DYNAMIC_EFFECT_DEFINITIONS) {
       for (const range of [effect.speed, ...effect.parameters.filter((param) => param.kind === "range")]) {
+        expect(range.step).toBeGreaterThan(0);
+        expect(range.defaultValue).toBeGreaterThanOrEqual(range.min);
+        expect(range.defaultValue).toBeLessThanOrEqual(range.max);
         const index = (range.defaultValue - range.min) / range.step;
         expect(index, `${effect.id}: ${"key" in range ? range.key : "speed"}`).toBeCloseTo(Math.round(index), 6);
         const maximum = (range.max - range.min) / range.step;

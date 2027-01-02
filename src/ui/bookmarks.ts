@@ -67,17 +67,3 @@ export function countBookmarkUrls(nodes: BookmarkItem[]): number {
   counts.set(nodes, count);
   return count;
 }
-
-export function searchBookmarks(nodes: BookmarkItem[], query: string, language: Language = "en"): SearchResult[] {
-  return searchBookmarkIndex(createBookmarkIndex(nodes, language), query).results;
-}
-
-export function faviconUrl(url: string): string | undefined {
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
-    return `chrome-extension://${chrome.runtime?.id ?? ""}/_favicon/?pageUrl=${encodeURIComponent(url)}&size=32`;
-  } catch {
-    return undefined;
-  }
-}

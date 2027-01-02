@@ -162,12 +162,7 @@ export const DEFAULT_SETTINGS: SyncedSettings = {
     to: "#13242a",
     angle: 145
   },
-  texture: {
-    type: "none",
-    color: "#ffffff",
-    size: 30,
-    opacity: 0.3
-  },
+  texture: normalizeTexture({ type: "none" }),
   foreground: {
     color: "#e8f0ed",
     fontSize: 12

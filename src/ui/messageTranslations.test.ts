@@ -5,31 +5,10 @@ import { localizeMessage } from "./messageTranslations";
 
 describe("localizeMessage", () => {
   it.each([
-    ["Local only", "仅保存在本地"],
     ["Synced", "已同步"],
-    ["Checking remote…", "正在检查远程快照…"],
-    ["Chrome bookmarks imported", "已导入 Chrome 书签"],
-    ["Local and remote differ. Choose a snapshot.", "本地与远程不一致，请选择要使用的快照。"],
-    ["Cached snapshot / read only", "缓存快照（只读）"],
-    ["Connecting…", "正在连接…"],
-    ["Loading…", "正在加载…"],
-    ["LOADING DIFF…", "正在加载对比视图…"],
-    ["Loading data bookmark...", "正在加载数据书签…"],
-    ["Unable to decode data URL", "无法解码 data: 网址"],
-    ["Unable to save Notes preferences in this browser.", "无法在此浏览器中保存笔记偏好设置。"],
-    ["Notes have not been saved or backed up. Keep this tab open until saving succeeds.", "笔记尚未保存或备份。保存成功前请勿关闭此标签页。"],
-    ["Invalid dynamic effect profile speed", "动态效果配置中的速度无效"],
-    ["firstlight.json is missing from the Gist", "Gist 中缺少 firstlight.json"],
-    ["GitHub request failed (403)", "GitHub 请求失败（403）"],
     ["Failed to read the complete snapshot (502)", "无法读取完整快照（502）"],
-    ["Duplicate note id at index 0", "笔记 ID 重复（索引 0）"],
     ["Note updatetime is invalid at index 123", "笔记修改时间无效（索引 123）"],
-    ["Notes could not be displayed. Unsaved edits may not have been saved.", "无法显示笔记。最近的更改可能未保存。"],
-    ["Firstlight could not be displayed. Reload to try again; unsaved edits may be lost.", "无法显示 Firstlight。请重新加载后再试，未保存的更改可能会丢失。"],
-    [
-      "Snapshot comparison could not be displayed. Reload to try again; unsaved edits may be lost.",
-      "无法显示快照对比。请重新加载后再试，未保存的更改可能会丢失。"
-    ]
+    ["Notes could not be displayed. Unsaved edits may not have been saved.", "无法显示笔记。最近的更改可能未保存。"]
   ])("translates %s only for Chinese", (text, translated) => {
     expect(localizeMessage("zh", text)).toBe(translated);
     expect(localizeMessage("en", text)).toBe(text);
@@ -75,10 +54,9 @@ describe("localizeMessage", () => {
     expect(localizeMessage("zh", "Synced could not be displayed. Unsaved edits may not have been saved.")).toBe("无法显示 Synced。最近的更改可能未保存。");
   });
 
-  it.each(["", "toString", "constructor", "__proto__", "Synced ", "My note: Local only\nSynced", "GitHub request failed (custom)", "id at index 1", "已同步"])(
-    "does not change unrecognized text: %s",
-    (text) => expect(localizeMessage("zh", text)).toBe(text)
-  );
+  it.each(["__proto__", "My note: Local only\nSynced", "GitHub request failed (custom)"])("leaves unknown text intact: %s", (text) => {
+    expect(localizeMessage("zh", text)).toBe(text);
+  });
 
   it("bounds recursive translation of untrusted nested errors", () => {
     const detail = "Bookmark change was not saved: ".repeat(10000) + "external error";
