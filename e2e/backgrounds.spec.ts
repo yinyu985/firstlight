@@ -146,7 +146,7 @@ test("texture overlay renders a saved texture and can be changed from settings",
   await expect(overlay).toHaveAttribute("data-texture", "topographic");
   await expect(overlay).toHaveCSS("background-color", "rgb(255, 221, 102)");
   await expect(overlay).toHaveCSS("opacity", "0.4");
-  await expect(overlay).toHaveCSS("mask-size", "500px auto");
+  await expect(overlay).toHaveCSS("--texture-size", "500px");
   await page.screenshot({ path: testInfo.outputPath("texture-topographic.png") });
 
   await page.getByRole("button", { name: "Open settings" }).click();
