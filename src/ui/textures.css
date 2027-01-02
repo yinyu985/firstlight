@@ -1,5 +1,4 @@
-/* Texture overlays ported from Bonjourr (textures.ts / interface/background.css).
-   Each texture is painted locally from CSS gradients, masks and bundled SVG/PNG. */
+/* Each texture is painted locally from CSS gradients, masks and bundled SVG/PNG. */
 .texture-overlay {
   position: fixed;
   z-index: 1;

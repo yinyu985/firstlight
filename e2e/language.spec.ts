@@ -131,7 +131,7 @@ test("extension saves language with settings and Online receives each firstlight
       await choice.click();
       await expect(ext.locator("html")).toHaveAttribute("lang", locale);
       await expect(choice).toHaveAttribute("aria-pressed", "true");
-      await ext.getByRole("button", { name: locale === "en" ? "UPLOAD" : "上传", exact: true }).click();
+      await ext.getByRole("button", { name: locale === "en" ? "Overwrite remote" : "上传并覆盖远端", exact: true }).click();
       expectedUploads.push(language);
       await expect.poll(() => uploads).toEqual(expectedUploads);
       await expect(ext.locator(".sync-heading-status")).toHaveClass(/phase-synced/);

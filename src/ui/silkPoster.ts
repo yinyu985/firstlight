@@ -6,6 +6,7 @@ export function clearSilkPoster() {
     delete root.dataset.silkPoster;
     root.style.removeProperty("background-image");
     root.style.removeProperty("background-size");
+    root.style.removeProperty("background-position");
   }
   for (const scope of ["localStorage", "sessionStorage"] as const) {
     try {
@@ -24,9 +25,10 @@ export function saveSilkPoster(canvas: HTMLCanvasElement, signature: string, rem
     const current = storage.getItem(KEY);
     if (document.documentElement.dataset.silkPoster === signature && current && JSON.parse(current).signature === signature) return;
     const preview = document.createElement("canvas");
-    // The shader works in normalized UVs; stretch this texture to any viewport.
-    preview.width = 400;
-    preview.height = 250;
+    // Preserve the weave's proportions, including portrait phone previews.
+    const ratio = 400 / Math.max(canvas.width, canvas.height);
+    preview.width = Math.max(1, Math.round(canvas.width * ratio));
+    preview.height = Math.max(1, Math.round(canvas.height * ratio));
     const context = preview.getContext("2d", { alpha: false });
     if (!context) return;
     context.drawImage(canvas, 0, 0, preview.width, preview.height);

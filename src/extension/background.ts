@@ -96,7 +96,21 @@ function cancelScheduledUpload(clearPending = false): void {
   if (clearPending) memory.pendingUpload = undefined;
 }
 
-function remoteDiff(left: Snapshot, remote: Pick<RemoteSnapshot, "gistId" | "updatedAt" | "snapshot">, leftHash: string, rightHash: string): DiffPayload {
+function waitingForUpload(): Pick<StoredState, "sync" | "toast"> {
+  const previous = memory.toast?.message;
+  const staleSuccess = previous === "Uploaded to remote" || previous === "Local and remote match" || previous === "Restored remote snapshot";
+  return {
+    sync: { phase: "local-only", message: "Saved locally. Waiting to upload", gistId: memory.gistId, remoteUpdatedAt: memory.baseline?.remoteUpdatedAt },
+    ...(staleSuccess ? { toast: undefined } : {})
+  };
+}
+
+type PendingDiff = NonNullable<StoredState["pendingDiff"]>;
+
+function remoteDiff(left: Snapshot, remote: Pick<RemoteSnapshot, "gistId" | "updatedAt" | "snapshot">, leftHash: string, rightHash: string): PendingDiff {
+  const previous = memory.pendingDiff;
+  const suspended = previous?.resumeUpload;
+  const resumeUpload = suspended && previous.leftHash !== leftHash ? { dueAt: Date.now() + UPLOAD_DEBOUNCE_MS, attempts: 0 } : suspended;
   return {
     id: createDiffId("remote", leftHash, rightHash, remote.updatedAt),
     source: "remote",
@@ -105,11 +119,12 @@ function remoteDiff(left: Snapshot, remote: Pick<RemoteSnapshot, "gistId" | "upd
     gistId: remote.gistId,
     remoteUpdatedAt: remote.updatedAt,
     left,
-    right: remote.snapshot
+    right: remote.snapshot,
+    ...(resumeUpload && previous?.gistId === remote.gistId && previous.rightHash === rightHash ? { resumeUpload } : {})
   };
 }
 
-function requirePendingDiff(diffId: string): DiffPayload {
+function requirePendingDiff(diffId: string): PendingDiff {
   const diff = memory.pendingDiff;
   if (!diff || diff.id !== diffId) {
     throw new HandledOperationError("The comparison changed. Review the latest diff before choosing a snapshot.");
@@ -502,6 +517,20 @@ async function saveToken(input: string, rememberToken: boolean): Promise<void> {
   }
 }
 
+async function showComparison(local: Snapshot, remote: RemoteSnapshot, localHash: string, remoteHash: string): Promise<void> {
+  const diff = remoteDiff(local, remote, localHash, remoteHash);
+  // Even a startup read can finish after a new local edit. Only suspend a
+  // previously scheduled write when the connected remote is still at baseline.
+  if (memory.pendingUpload && memory.baseline?.remoteHash === remoteHash && memory.gistId === remote.gistId) {
+    diff.resumeUpload = memory.pendingUpload;
+  }
+  memory.pendingDiff = diff;
+  cancelScheduledUpload(true);
+  memory.gistId = remote.gistId;
+  memory.gistUrl = remote.htmlUrl;
+  await setStatus({ phase: "conflict", message: "Local and remote differ. Choose a snapshot.", gistId: remote.gistId, remoteUpdatedAt: remote.updatedAt });
+}
+
 async function checkRemoteOnStartup(suppliedRemote?: RemoteSnapshot): Promise<void> {
   if (memory.restoreJournal) return;
   if (!memory.token) return;
@@ -516,20 +545,8 @@ async function checkRemoteOnStartup(suppliedRemote?: RemoteSnapshot): Promise<vo
     await queueLocal(async () => {
       const local = validateSnapshot(currentSnapshot());
       const [localHash, remoteHash] = await Promise.all([snapshotHash(local), snapshotHash(remote.snapshot)]);
-      if (localHash !== remoteHash) {
-        cancelScheduledUpload(true);
-        memory.pendingDiff = remoteDiff(local, remote, localHash, remoteHash);
-        memory.gistId = remote.gistId;
-        memory.gistUrl = remote.htmlUrl;
-        await setStatus({
-          phase: "conflict",
-          message: "Local and remote differ. Choose a snapshot.",
-          gistId: remote.gistId,
-          remoteUpdatedAt: remote.updatedAt
-        });
-      } else {
-        await commitBaseline(local, remote);
-      }
+      if (localHash !== remoteHash) await showComparison(local, remote, localHash, remoteHash);
+      else await commitBaseline(local, remote);
       await publishRemoteResult(remote);
     });
   } catch (error) {
@@ -674,6 +691,7 @@ function scheduleUpload(): void {
   }
   cancelScheduledUpload();
   memory.pendingUpload = { dueAt: Date.now() + UPLOAD_DEBOUNCE_MS, attempts: 0 };
+  Object.assign(memory, waitingForUpload());
 }
 
 function armPendingUpload(): void {
@@ -752,10 +770,7 @@ async function compareRemote(): Promise<void> {
         await publishRemoteResult(remote, "Local and remote match");
         return;
       }
-      memory.pendingDiff = remoteDiff(local, remote, localHash, remoteHash);
-      cancelScheduledUpload(true);
-      memory.gistUrl = remote.htmlUrl;
-      await setStatus({ phase: "conflict", message: "Local and remote differ. Choose a snapshot.", gistId: remote.gistId, remoteUpdatedAt: remote.updatedAt });
+      await showComparison(local, remote, localHash, remoteHash);
       await publishRemoteResult(remote);
     });
   } catch (error) {
@@ -824,10 +839,32 @@ async function useRemote(diffId: string): Promise<void> {
 }
 
 async function clearDiff(diffId: string): Promise<void> {
-  requirePendingDiff(diffId);
-  memory.pendingDiff = undefined;
-  await saveMemory();
-  broadcast();
+  await queueLocal(async () => {
+    const diff = requirePendingDiff(diffId);
+    if (memory.restoreJournal || !memory.token || !memory.gistId) {
+      await commitMemory({ pendingDiff: undefined });
+    } else if (
+      diff.resumeUpload &&
+      memory.syncEnabled &&
+      diff.gistId === memory.gistId &&
+      diff.rightHash === memory.baseline?.remoteHash &&
+      diff.leftHash !== diff.rightHash
+    ) {
+      // The normal automatic uploader will read the remote again before writing.
+      await commitMemory({ pendingDiff: undefined, pendingUpload: diff.resumeUpload, ...waitingForUpload() });
+      armPendingUpload();
+    } else {
+      const message = "Sync paused. Open Diff to resume.";
+      await commitMemory({
+        pendingDiff: undefined,
+        pendingUpload: undefined,
+        syncEnabled: false,
+        sync: { phase: "conflict", message, gistId: memory.gistId },
+        toast: { id: crypto.randomUUID(), message, expiresAt: Date.now() + 10_000 }
+      });
+    }
+    broadcast();
+  });
 }
 
 function validRestoreJournal(): { point: RecoveryPoint } | undefined {
@@ -900,7 +937,7 @@ async function validatePendingDiff(): Promise<boolean> {
   let memoryChanged = false;
   if (memory.pendingDiff) {
     try {
-      const candidate = memory.pendingDiff as DiffPayload;
+      const candidate = memory.pendingDiff;
       const left = validateSnapshot(candidate.left);
       const right = validateSnapshot(candidate.right);
       const [leftHash, rightHash] = await Promise.all([snapshotHash(left), snapshotHash(right)]);
@@ -917,6 +954,7 @@ async function validatePendingDiff(): Promise<boolean> {
         throw new Error("Invalid stored diff metadata");
       }
       memory.pendingDiff = { ...candidate, left, right, leftHash, rightHash };
+      if (candidate.resumeUpload && !validUpload(candidate.resumeUpload)) delete memory.pendingDiff.resumeUpload;
     } catch {
       memory.pendingDiff = undefined;
       memoryChanged = true;
@@ -977,6 +1015,10 @@ function ensurePendingDiffReady(): Promise<void> {
   return pendingDiffLoading;
 }
 
+function validUpload(upload: NonNullable<StoredState["pendingUpload"]>): boolean {
+  return Number.isFinite(upload.dueAt) && Number.isInteger(upload.attempts) && upload.attempts >= 0;
+}
+
 async function initialize(): Promise<void> {
   if (initialized) return;
   memory = await repository.load({ deferRecoveryPoints: true, deferPendingDiff: true });
@@ -1013,14 +1055,7 @@ async function initialize(): Promise<void> {
     memory.toast = undefined;
     memoryChanged = true;
   }
-  if (
-    memory.pendingUpload &&
-    (typeof memory.pendingUpload.dueAt !== "number" ||
-      !Number.isFinite(memory.pendingUpload.dueAt) ||
-      typeof memory.pendingUpload.attempts !== "number" ||
-      !Number.isInteger(memory.pendingUpload.attempts) ||
-      memory.pendingUpload.attempts < 0)
-  ) {
+  if (memory.pendingUpload && !validUpload(memory.pendingUpload)) {
     memory.pendingUpload = undefined;
     memoryChanged = true;
   }
@@ -1050,7 +1085,8 @@ async function initialize(): Promise<void> {
     memory.sync = { phase: "local-only", message: "Local only" };
     memoryChanged = true;
   }
-  if (memory.token && (!memory.syncEnabled || !memory.gistId) && memory.sync?.phase !== "local-only") {
+  const paused = memory.gistId && memory.sync?.phase === "conflict";
+  if (memory.token && (!memory.syncEnabled || !memory.gistId) && !paused && memory.sync?.phase !== "local-only") {
     memory.sync = { phase: "local-only", message: "Remote not configured" };
     memoryChanged = true;
   }
@@ -1077,6 +1113,10 @@ async function initialize(): Promise<void> {
   }
   if (memory.pendingUpload && (memory.pendingDiff || memory.restoreJournal || !canAutoUpload(memory.syncEnabled, memory.token, memory.gistId, restoring))) {
     memory.pendingUpload = undefined;
+    memoryChanged = true;
+  }
+  if (memory.pendingUpload && memory.sync?.phase === "synced") {
+    Object.assign(memory, waitingForUpload());
     memoryChanged = true;
   }
   if (await refreshStoredDiff()) memoryChanged = true;
@@ -1131,6 +1171,8 @@ async function saveLocalData(patch: Pick<StoredState, "notes" | "settings">): Pr
     next.pendingUpload = undefined;
     if (!diff) next.sync = { phase: memory.token ? "error" : "local-only", message, gistId: memory.gistId };
     next.toast = { id: crypto.randomUUID(), message, expiresAt: Date.now() + 10_000 };
+  } else if (next.pendingUpload) {
+    Object.assign(next, waitingForUpload());
   }
   // Neither a failed write nor its error-reporting write may publish this draft.
   await commitMemory(next);

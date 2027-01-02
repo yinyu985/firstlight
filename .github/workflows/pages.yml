@@ -3,7 +3,7 @@ name: Deploy Online to GitHub Pages
 on:
   push:
     branches: [main]
-    paths-ignore: ["*.md", "docs/**", "e2e/**", "**/*.test.ts", "**/*.test.tsx", "playwright.config.ts", ".github/workflows/check.yml"]
+    paths-ignore: ["*.md", "docs/**", "e2e/**", "**/*.test.ts", "**/*.test.tsx", "playwright.config.ts"]
   workflow_dispatch:
 
 permissions:

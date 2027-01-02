@@ -21,12 +21,14 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "npm run build && playwright test",
+    "check:static": "npm run lint && npm run format:check && npm run typecheck && npm run test:coverage && npm run audit:prod",
+    "check:browser": "npm run test:e2e",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings 0",
     "format:check": "prettier --check . && git diff --check",
     "format": "prettier --write .",
     "audit:prod": "npm audit --omit=dev",
-    "check": "npm run lint && npm run format:check && npm run typecheck && npm run test:coverage && npm run test:e2e && npm run audit:prod"
+    "check": "npm run check:static && npm run check:browser"
   },
   "dependencies": {
     "@codemirror/lang-json": "^6.0.2",

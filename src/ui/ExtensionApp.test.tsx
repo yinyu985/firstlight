@@ -102,6 +102,34 @@ describe("extension UI state transport", () => {
     expect(document.querySelector(".settings-drawer")).toBeNull();
   });
 
+  it("accepts another tab's new note after a visibility flush and never resubmits the older list on close", async () => {
+    const backend = await mountExtension();
+    await click(control("Open note panel"));
+    await act(async () => vi.dynamicImportSettled());
+    await click(control("Create new note"));
+    await input(control<HTMLTextAreaElement>("Note content"), "From A");
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    try {
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      const saved = backend.getState().notes![0];
+      expect(saved.content).toBe("From A");
+      await backend.notify({ notes: [{ ...saved, id: "b", name: "From B" }, saved] });
+      visibility.mockReturnValue("visible");
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      expect(document.querySelectorAll(".notes-item")).toHaveLength(2);
+      await click(control("Close notes"));
+      await act(async () => vi.advanceTimersByTimeAsync(500));
+      expect(backend.getState().notes).toHaveLength(2);
+      expect(backend.sendMessage.mock.calls.filter(([request]) => request.type === "SAVE_NOTES")).toHaveLength(1);
+    } finally {
+      visibility.mockRestore();
+    }
+  });
+
   it("flushes an immediate pagehide and retains one backup until acknowledgement", async () => {
     const backend = await mountExtension();
     await click(control("Open note panel"));

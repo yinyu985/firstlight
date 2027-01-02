@@ -6,6 +6,8 @@ import { localizeMessage } from "./messageTranslations";
 describe("localizeMessage", () => {
   it.each([
     ["Synced", "已同步"],
+    ["Saved locally. Waiting to upload", "已保存到本地，等待上传"],
+    ["Sync paused. Open Diff to resume.", "同步已暂停，点击「对比」继续"],
     ["Failed to read the complete snapshot (502)", "无法读取完整快照（502）"],
     ["Note updatetime is invalid at index 123", "笔记修改时间无效（索引 123）"],
     ["Notes could not be displayed. Unsaved edits may not have been saved.", "无法显示笔记。最近的更改可能未保存。"]

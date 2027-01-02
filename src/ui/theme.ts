@@ -1,5 +1,5 @@
 import type { Background } from "../shared/model";
-import { NEURO_NOISE_DEFAULT_COLORS, SNOW_DEFAULT_COLORS } from "../shared/dynamicEffects";
+import { DOT_BACKGROUND, NEURO_NOISE_DEFAULT_COLORS, SNOW_DEFAULT_COLORS } from "../shared/dynamicEffects";
 
 interface Rgb {
   r: number;
@@ -115,8 +115,9 @@ export function pageTint(background: Background): string {
   if (background.type === "dynamic") {
     if (background.effect === "snow") return SNOW_DEFAULT_COLORS.background;
     if (background.effect === "flash" || background.effect === "aura") return "#000000";
-    // Silk's selected color is the highlight, not the average of the folds.
-    if (background.effect === "silk") return mix(background.from, { r: 0, g: 0, b: 0 }, 0.5);
+    if (background.effect === "dotGrid") return DOT_BACKGROUND;
+    // The folds shade both dyes below their peak color.
+    if (background.effect === "silk") return mix(interpolateOklab(background.from, background.to, 0.5), { r: 0, g: 0, b: 0 }, 0.5);
   }
   return sampleBackground(background, { x: 0.5, y: 0.5, width: 1, height: 1 });
 }

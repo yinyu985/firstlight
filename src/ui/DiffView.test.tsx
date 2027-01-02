@@ -36,15 +36,39 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
+function choiceButton(label: string): HTMLButtonElement {
+  const button = [...document.querySelectorAll<HTMLButtonElement>(".diff-actions button")].find((button) => button.textContent === label);
+  if (!button) throw new Error(`Missing choice button: ${label}`);
+  return button;
+}
+
 describe("snapshot comparison controls", () => {
   it("creates a local comparison and closes immediately on the user's choice", async () => {
     const useRemote = vi.fn();
     mounted = await mountUi(<DiffView diff={payload} onClose={vi.fn()} onUseLeft={vi.fn()} onUseRight={useRemote} />);
     expect(editors.mounted).toHaveBeenCalledWith(expect.any(String), expect.stringContaining("https://remote.test"));
-    const button = [...document.querySelectorAll("button")].find((button) => button.textContent === "USE REMOTE")!;
-    await click(button);
+    await click(choiceButton("Replace local with remote"));
     expect(useRemote).toHaveBeenCalledOnce();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+  it("gives both replacement buttons equal weight and wires each to its own direction", async () => {
+    const useLocal = vi.fn();
+    const useRemote = vi.fn();
+    const render = () => <DiffView diff={payload} onClose={vi.fn()} onUseLeft={useLocal} onUseRight={useRemote} />;
+    mounted = await mountUi(render());
+    const overwriteRemote = choiceButton("Replace remote with local");
+    const overwriteLocal = choiceButton("Replace local with remote");
+    expect(overwriteRemote.className).toBe("button secondary");
+    expect(overwriteLocal.className).toBe("button secondary");
+    await click(overwriteRemote);
+    expect(useLocal).toHaveBeenCalledOnce();
+    expect(useRemote).not.toHaveBeenCalled();
+    await mounted.unmount();
+    mounted = await mountUi(render());
+    useLocal.mockClear();
+    await click(choiceButton("Replace local with remote"));
+    expect(useRemote).toHaveBeenCalledOnce();
+    expect(useLocal).not.toHaveBeenCalled();
   });
   it("supports Escape without making a snapshot choice", async () => {
     const close = vi.fn();

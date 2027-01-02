@@ -18,13 +18,9 @@ interface Props {
 
 interface FrameConfig {
   angle: number;
-  density: number;
   from: [number, number, number];
-  smokeCount: number;
-  smokeSpread: number;
   speed: number;
   to: [number, number, number];
-  turbulence: number;
   wallThickness: number;
 }
 
@@ -36,14 +32,10 @@ interface Renderer {
   uniforms: {
     angle: WebGLUniformLocation | null;
     from: WebGLUniformLocation | null;
-    density: WebGLUniformLocation | null;
     resolution: WebGLUniformLocation | null;
     seed: WebGLUniformLocation | null;
-    smokeCount: WebGLUniformLocation | null;
-    smokeSpread: WebGLUniformLocation | null;
     time: WebGLUniformLocation | null;
     to: WebGLUniformLocation | null;
-    turbulence: WebGLUniformLocation | null;
     wallThickness: WebGLUniformLocation | null;
   };
 }
@@ -164,166 +156,55 @@ void main() {
 }
 `;
 
-const SMOKE_SHADER = `
-uniform float u_density;
-uniform float u_turbulence;
-uniform float u_smoke_count;
-uniform float u_smoke_spread;
-
-float smokeSourcePosition(float slot, float aspect, float salt) {
-  float jitter = hash21(u_seed * 0.131 + vec2(salt, slot * 9.17));
-  float lanePosition = (slot + 0.5 + (jitter - 0.5) * 0.72) / max(1.0, u_smoke_count);
-  return (lanePosition - 0.5) * aspect * 0.94;
-}
-
-float smokeSourceRandom(float salt) {
-  return hash21(u_seed.yx * 0.173 + vec2(salt, salt * 1.71));
-}
-
-vec2 smokeCurl(vec2 point) {
-  float epsilon = 0.065;
-  float left = noise(point - vec2(epsilon, 0.0));
-  float right = noise(point + vec2(epsilon, 0.0));
-  float bottom = noise(point - vec2(0.0, epsilon));
-  float top = noise(point + vec2(0.0, epsilon));
-  vec2 gradient = vec2(right - left, top - bottom) / (2.0 * epsilon);
-  vec2 curl = vec2(gradient.y, -gradient.x);
-  return curl / (1.0 + length(curl));
-}
-
-float smokeTrail(vec2 point, float worldY, float origin, float phase, float size, float strength) {
-  vec2 trailSeed = u_seed * 0.029 + vec2(phase * 0.37, phase * 0.19);
-  vec2 advectedPoint = vec2(point.x, worldY);
-  vec2 largeVortex = smokeCurl(
-    advectedPoint * vec2(0.72, 0.61)
-    + trailSeed
-    + vec2(u_time * 0.031, -u_time * 0.019)
-  );
-  vec2 smallVortex = smokeCurl(
-    advectedPoint * vec2(1.83, 1.57)
-    + trailSeed.yx * 2.17
-    + vec2(-u_time * 0.047, u_time * 0.029)
-  );
-  advectedPoint -= (
-    largeVortex * 0.29
-    + smallVortex * 0.105
-  ) * (0.28 + u_turbulence * 0.72);
-
-  float broadCurl = noise(vec2(advectedPoint.y * 0.31 + phase, phase * 0.13) + trailSeed) - 0.5;
-  float smallCurl = noise(vec2(advectedPoint.y * 0.87 - phase * 0.21, phase * 0.47) + trailSeed.yx) - 0.5;
-  float fineCurl = noise(vec2(advectedPoint.y * 2.09 + phase * 0.63, phase * 0.91) + trailSeed * 2.3) - 0.5;
-  float center = origin + (
-    broadCurl * 0.34
-    + smallCurl * 0.14
-    + fineCurl * 0.04
-  ) * (0.36 + u_turbulence * 0.64);
-
-  float widthNoise = noise(vec2(advectedPoint.y * 0.39 + phase * 0.73, phase * 0.31) + trailSeed * 1.7);
-  float vortexExpansion = clamp(length(largeVortex) * 0.68 + length(smallVortex) * 0.32, 0.0, 1.0);
-  float width = (0.062 + widthNoise * 0.105 + vortexExpansion * 0.035) * u_smoke_spread * size;
-  float distanceToCore = abs(advectedPoint.x - center);
-  float body = 1.0 - smoothstep(width * 0.24, width, distanceToCore);
-  float rolledLobe = 1.0 - smoothstep(
-    width * 0.18,
-    width * 0.82,
-    abs(advectedPoint.x - center - largeVortex.x * width * 1.65)
-  );
-  body = max(body, rolledLobe * (0.32 + vortexExpansion * 0.42));
-
-  vec2 samplePoint = vec2(
-    (advectedPoint.x - center) / max(width, 0.012),
-    advectedPoint.y * 1.74 + phase
-  );
-  vec2 warp = vec2(
-    fbm(samplePoint * 0.61 + trailSeed),
-    fbm(samplePoint * 0.69 + trailSeed.yx + vec2(5.2, 1.7))
-  ) - 0.5;
-  float billow = fbm(samplePoint + warp * (0.72 + u_turbulence * 1.16));
-  float filament = noise(samplePoint * (2.31 + u_turbulence * 1.04) + warp * 2.1 + trailSeed * 3.1);
-  float texture = billow * 0.72 + filament * 0.28;
-  float wisps = smoothstep(0.23, 0.68, texture);
-  float rollingEdge = smoothstep(0.18, 0.82, vortexExpansion) * smoothstep(width * 0.18, width, distanceToCore);
-  return body * clamp(wisps + rollingEdge * 0.16, 0.0, 1.0) * strength;
-}
-
-void main() {
-  vec2 screenUv = gl_FragCoord.xy / max(u_resolution, vec2(1.0));
-  float aspect = u_resolution.x / max(1.0, u_resolution.y);
-  vec2 point = vec2((screenUv.x - 0.5) * aspect, screenUv.y);
-  float worldY = screenUv.y - u_time * 0.29;
-
-  float plumeDensity = 0.0;
-  for (int sourceIndex = 0; sourceIndex < 6; sourceIndex += 1) {
-    float slot = float(sourceIndex);
-    if (slot + 0.5 > u_smoke_count) continue;
-    float salt = 2.3 + slot * 7.1;
-    float source = smokeTrail(
-      point,
-      worldY,
-      smokeSourcePosition(slot, aspect, salt),
-      smokeSourceRandom(salt + 1.4) * 37.0,
-      0.72 + smokeSourceRandom(salt + 2.8) * 0.64,
-      0.68 + smokeSourceRandom(salt + 4.1) * 0.32
-    );
-    plumeDensity = 1.0 - (1.0 - plumeDensity) * (1.0 - source);
-  }
-
-  vec2 veilPoint = vec2(point.x * 1.18, worldY * 1.82);
-  float veilWarp = fbm(veilPoint * 0.62 + u_seed * 0.023) - 0.5;
-  float veil = fbm(veilPoint + vec2(veilWarp * u_turbulence, 0.0) + u_seed.yx * 0.017);
-  veil = smoothstep(0.51, 0.80, veil) * 0.20;
-
-  float smoke = clamp((plumeDensity + veil) * u_density, 0.0, 1.0);
-  float fineLight = noise(vec2(point.x * 4.1, worldY * 5.7) + u_seed * 0.07);
-  float blend = smoothstep(0.035, 0.92, smoke);
-  vec3 background = darkColor();
-  vec3 smokeColor = oklabToSrgb(mix(u_from, u_to, 0.72 + fineLight * 0.22));
-  vec3 color = mix(background, smokeColor, blend);
-  color = mix(color, accentColor(), smoothstep(0.58, 0.96, smoke) * fineLight * 0.055);
-  gl_FragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
-}
-`;
-
 const CELLS_SHADER = `
 uniform float u_wall_thickness;
 
 vec2 cellFeature(vec2 cell) {
   vec2 random = vec2(hash21(cell + u_seed), hash21(cell + u_seed + 19.17));
-  return 0.5 + 0.36 * sin(u_time * 0.34 + random * 6.2831853);
+  return 0.5 + 0.31 * sin(u_time * (0.24 + random.yx * 0.18) + random * 6.2831853);
 }
 
 void main() {
   vec2 point = scenePoint() * 3.15;
+  // One continuous deformation for adjacent cells so they flex together.
+  point += 0.055 * sin(point.yx * 2.6 + u_time * vec2(0.19, -0.25) + u_seed);
   vec2 cell = floor(point);
   vec2 local = fract(point);
-  float nearest = 8.0;
-  float second = 8.0;
+  vec2 sites[9];
+  vec2 closest = vec2(4.0);
   float identity = 0.0;
-  for (int y = -1; y <= 1; y += 1) {
-    for (int x = -1; x <= 1; x += 1) {
-      vec2 neighbor = vec2(float(x), float(y));
-      vec2 feature = neighbor + cellFeature(cell + neighbor);
-      float distanceToFeature = length(feature - local);
-      if (distanceToFeature < nearest) {
-        second = nearest;
-        nearest = distanceToFeature;
-        identity = hash21(cell + neighbor + u_seed * 0.17);
-      } else if (distanceToFeature < second) {
-        second = distanceToFeature;
-      }
+  for (int i = 0; i < 9; i++) {
+    vec2 neighbor = vec2(mod(float(i), 3.0), floor(float(i) / 3.0)) - 1.0;
+    vec2 site = neighbor + cellFeature(cell + neighbor) - local;
+    sites[i] = site;
+    if (dot(site, site) < dot(closest, closest)) {
+      closest = site;
+      identity = hash21(cell + neighbor + u_seed * 0.17);
     }
   }
-  float boundary = 1.0 - smoothstep(0.015 * u_wall_thickness, 0.075 * u_wall_thickness, second - nearest);
-  float core = 1.0 - smoothstep(0.0, 0.72, nearest);
-  vec3 color = mix(darkColor(), midColor(), 0.06 + identity * 0.22 + core * 0.10);
-  color += accentColor() * boundary * 0.18;
+  // Perpendicular distance to the actual bisector, not the difference of
+  // two radii. Blend adjacent bisectors only near their junctions.
+  float edge = 2.0;
+  for (int i = 0; i < 9; i++) {
+    vec2 offset = sites[i] - closest;
+    if (dot(offset, offset) < 0.0001) continue;
+    float d = dot(0.5 * (sites[i] + closest), normalize(offset));
+    float roundness = 0.075;
+    float overlap = max(0.0, roundness - abs(d - edge));
+    edge = min(d, edge) - 0.25 * overlap * overlap / roundness;
+  }
+  float width = 0.012 * u_wall_thickness;
+  float aa = 4.2 / min(u_resolution.x, u_resolution.y);
+  float boundary = 1.0 - smoothstep(width - aa, width + aa, edge);
+  float rim = exp(-max(edge, 0.0) * 21.0);
+  vec3 color = mix(darkColor(), midColor(), 0.06 + identity * 0.16 + rim * 0.24);
+  color = mix(color, oklabToSrgb(u_to), boundary * 0.39);
   gl_FragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
 }
 `;
 
 const EFFECT_SHADERS: Partial<Record<DynamicEffect, string>> = {
   flow: FLOW_SHADER,
-  smoke: SMOKE_SHADER,
   cells: CELLS_SHADER
 };
 
@@ -383,21 +264,6 @@ export function dynamicTimeScale(speed: number): number {
 export function resolveCellWallThickness(parameters: DynamicBackgroundSettings["parameters"]): number {
   const value = parameters?.wallThickness;
   return typeof value === "number" && Number.isFinite(value) ? Math.max(0.3, Math.min(2.5, value)) : 1;
-}
-
-export function resolveSmokeSettings(parameters: DynamicBackgroundSettings["parameters"]): {
-  density: number;
-  smokeCount: number;
-  spread: number;
-  turbulence: number;
-} {
-  const numberOr = (value: unknown, fallback: number): number => (typeof value === "number" && Number.isFinite(value) ? value : fallback);
-  return {
-    density: Math.max(0.35, Math.min(1.5, numberOr(parameters?.density, 0.9))),
-    smokeCount: Math.max(1, Math.min(6, Math.round(numberOr(parameters?.smokeCount, 4)))),
-    spread: Math.max(0.5, Math.min(2, numberOr(parameters?.spread, 1))),
-    turbulence: Math.max(0, Math.min(2, numberOr(parameters?.turbulence, 1)))
-  };
 }
 
 function compileShader(gl: WebGLRenderingContext, type: number, source: string): WebGLShader | null {
@@ -466,15 +332,11 @@ function createRenderer(canvas: HTMLCanvasElement, effect: DynamicEffect): Rende
     program,
     uniforms: {
       angle: gl.getUniformLocation(program, "u_angle"),
-      density: gl.getUniformLocation(program, "u_density"),
       from: gl.getUniformLocation(program, "u_from"),
       resolution: gl.getUniformLocation(program, "u_resolution"),
       seed: gl.getUniformLocation(program, "u_seed"),
-      smokeCount: gl.getUniformLocation(program, "u_smoke_count"),
-      smokeSpread: gl.getUniformLocation(program, "u_smoke_spread"),
       time: gl.getUniformLocation(program, "u_time"),
       to: gl.getUniformLocation(program, "u_to"),
-      turbulence: gl.getUniformLocation(program, "u_turbulence"),
       wallThickness: gl.getUniformLocation(program, "u_wall_thickness")
     }
   };
@@ -500,29 +362,15 @@ function WebGlDynamicBackground({ background }: { background: ColorDynamicBackgr
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const seedRef = useRef<[number, number] | null>(null);
   if (!seedRef.current) seedRef.current = createSeed();
-  const smokeSettings = resolveSmokeSettings(background.parameters);
-  const frameConfigRef = useRef<FrameConfig>({
+  const frameConfig: FrameConfig = {
     angle: background.angle,
-    density: smokeSettings.density,
     from: hexToOklab(background.from),
-    smokeCount: smokeSettings.smokeCount,
-    smokeSpread: smokeSettings.spread,
     speed: background.speed,
     to: hexToOklab(background.to),
-    turbulence: smokeSettings.turbulence,
-    wallThickness: resolveCellWallThickness(background.parameters)
-  });
-  frameConfigRef.current = {
-    angle: background.angle,
-    density: smokeSettings.density,
-    from: hexToOklab(background.from),
-    smokeCount: smokeSettings.smokeCount,
-    smokeSpread: smokeSettings.spread,
-    speed: background.speed,
-    to: hexToOklab(background.to),
-    turbulence: smokeSettings.turbulence,
     wallThickness: resolveCellWallThickness(background.parameters)
   };
+  const frameConfigRef = useRef(frameConfig);
+  frameConfigRef.current = frameConfig;
 
   useEffect(() => {
     if (!EFFECT_SHADERS[background.effect]) return;
@@ -541,7 +389,7 @@ function WebGlDynamicBackground({ background }: { background: ColorDynamicBackgr
       const cssWidth = Math.max(1, bounds.width || canvas.clientWidth || window.innerWidth);
       const cssHeight = Math.max(1, bounds.height || canvas.clientHeight || window.innerHeight);
       const nativeRatio = Math.max(1, window.devicePixelRatio || 1);
-      const pixelBudget = background.effect === "smoke" ? 1_200_000 : 3_000_000;
+      const pixelBudget = 3_000_000;
       const pixelBudgetRatio = Math.sqrt(pixelBudget / Math.max(1, cssWidth * cssHeight));
       const maxViewport = renderer.gl.getParameter(renderer.gl.MAX_VIEWPORT_DIMS);
       const maxViewportWidth =
@@ -562,6 +410,7 @@ function WebGlDynamicBackground({ background }: { background: ColorDynamicBackgr
         canvas.height = height;
       }
       renderer.gl.viewport(0, 0, width, height);
+      schedule();
     };
 
     const schedule = () => {
@@ -573,17 +422,17 @@ function WebGlDynamicBackground({ background }: { background: ColorDynamicBackgr
     const draw = (timestamp: number) => {
       animationFrame = null;
       if (disposed || !renderer || document.visibilityState === "hidden") return;
+      const config = frameConfigRef.current;
       if (!canDraw(timestamp)) {
         schedule();
         return;
       }
       const delta = lastFrame === null ? 0 : Math.min((timestamp - lastFrame) / 1000, 0.05);
       lastFrame = timestamp;
-      elapsed += delta * dynamicTimeScale(frameConfigRef.current.speed);
+      elapsed += delta * dynamicTimeScale(config.speed);
 
       const { gl, program, position, uniforms } = renderer;
-      const config = frameConfigRef.current;
-      const effectAngle = background.effect === "smoke" ? 0 : (config.angle * Math.PI) / 180;
+      const effectAngle = (config.angle * Math.PI) / 180;
       gl.useProgram(program);
       gl.bindBuffer(gl.ARRAY_BUFFER, renderer.buffer);
       gl.enableVertexAttribArray(position);
@@ -594,10 +443,6 @@ function WebGlDynamicBackground({ background }: { background: ColorDynamicBackgr
       gl.uniform1f(uniforms.angle, effectAngle);
       gl.uniform3f(uniforms.from, config.from[0], config.from[1], config.from[2]);
       gl.uniform3f(uniforms.to, config.to[0], config.to[1], config.to[2]);
-      gl.uniform1f(uniforms.density, config.density);
-      gl.uniform1f(uniforms.smokeCount, config.smokeCount);
-      gl.uniform1f(uniforms.smokeSpread, config.smokeSpread);
-      gl.uniform1f(uniforms.turbulence, config.turbulence);
       gl.uniform1f(uniforms.wallThickness, config.wallThickness);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       schedule();
@@ -622,7 +467,6 @@ function WebGlDynamicBackground({ background }: { background: ColorDynamicBackgr
       renderer = createRenderer(canvas, background.effect);
       lastFrame = null;
       resize();
-      schedule();
     };
 
     const resizeObserver = new ResizeObserver(resize);
@@ -632,7 +476,6 @@ function WebGlDynamicBackground({ background }: { background: ColorDynamicBackgr
     canvas.addEventListener("webglcontextlost", handleContextLost);
     canvas.addEventListener("webglcontextrestored", handleContextRestored);
     resize();
-    schedule();
     return () => {
       disposed = true;
       if (animationFrame !== null) window.cancelAnimationFrame(animationFrame);

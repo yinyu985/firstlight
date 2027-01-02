@@ -67,7 +67,7 @@ export interface StoredState {
   sync?: SyncStatus;
   toast?: ToastNotice;
   notes?: SyncNote[];
-  pendingDiff?: DiffPayload;
+  pendingDiff?: DiffPayload & { resumeUpload?: PendingUpload };
   setupSeen?: boolean;
 }
 

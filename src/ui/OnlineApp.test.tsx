@@ -174,7 +174,7 @@ describe("Online display settings refresh", () => {
     await click(control("Open settings"));
     expect(control<HTMLInputElement>("Text size").value).toBe("19");
     await refresh();
-    expect(control<HTMLInputElement>("Text size").value).toBe("12");
+    expect(control<HTMLInputElement>("Text size").value).toBe(String(DEFAULT_SETTINGS.foreground.fontSize));
     expect(document.querySelector(".clock-left")).not.toBeNull();
     expect(localStorage.getItem(key)).toBeNull();
     await mounted.unmount();
@@ -200,7 +200,7 @@ describe("Online display settings refresh", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(150);
     });
-    expect(control<HTMLInputElement>("Text size").value).toBe("12");
+    expect(control<HTMLInputElement>("Text size").value).toBe(String(DEFAULT_SETTINGS.foreground.fontSize));
     expect(localStorage.getItem(key)).toBeNull();
   });
 

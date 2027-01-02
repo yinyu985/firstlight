@@ -11,28 +11,19 @@ interface FolderListProps {
   nodes: BookmarkItem[];
   onOpen: (item: BookmarkItem) => void;
   showDetails: boolean;
+  rowHeight: number;
 }
 
-function FolderList({ nodes, onOpen, showDetails }: FolderListProps) {
+function FolderList({ nodes, onOpen, showDetails, rowHeight }: FolderListProps) {
   const { language, t } = useI18n();
   const [expanded, setExpanded] = useState<Set<BookmarkItem>>(() => new Set());
   const hostRef = useRef<HTMLDivElement>(null);
-  const [rowHeight, setRowHeight] = useState(26);
-  useLayoutEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
-    const measure = () => setRowHeight(Math.max(23, (Number.parseFloat(getComputedStyle(host).getPropertyValue("--ui-font-size")) || 11) + 10));
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(host);
-    return () => observer.disconnect();
-  }, []);
   const visible = useMemo(() => {
-    const rows: Array<{ item: BookmarkItem; depth: number }> = [];
-    const walk = (items: BookmarkItem[], depth: number) => {
+    const rows: Array<{ item: BookmarkItem; depth: number; parent: number }> = [];
+    const walk = (items: BookmarkItem[], depth: number, parent = -1) => {
       for (const item of items) {
-        rows.push({ item, depth });
-        if (expanded.has(item)) walk(item.children ?? [], depth + 1);
+        const index = rows.push({ item, depth, parent }) - 1;
+        if (expanded.has(item)) walk(item.children ?? [], depth + 1, index);
       }
     };
     walk(nodes, 0);
@@ -46,17 +37,41 @@ function FolderList({ nodes, onOpen, showDetails }: FolderListProps) {
       isFocusable={({ item }) => item.children !== undefined || (item.url !== undefined && canOpenBookmark(item.url))}
       rowHeight={rowHeight}
       empty={<div className="folder-empty">{t("EMPTY", "空文件夹")}</div>}
-      renderItem={({ item, depth }, index) => {
+      renderItem={({ item, depth, parent }, index) => {
         const isFolder = item.children !== undefined;
         const isExpanded = expanded.has(item);
         return (
           <div
             className={`folder-entry ${isExpanded ? "is-expanded" : ""}`}
             key={`${item.title}-${index}`}
-            style={depth ? { marginLeft: Math.min(depth, 12) * 8, borderLeft: "1px solid var(--folder-border)" } : undefined}
+            style={depth ? { marginLeft: `min(${Math.min(depth, 12) * 9}px, 30%)`, borderLeft: "1px solid var(--folder-border)" } : undefined}
           >
             <button
               className={`folder-row ${isFolder ? "is-folder" : ""}`}
+              data-item-index={index}
+              title={getBookmarkTitle(item, language)}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowRight" && isFolder && !isExpanded) {
+                  event.preventDefault();
+                  event.currentTarget.click();
+                }
+                if (event.key !== "ArrowLeft" && event.key !== "Escape") return;
+                const ancestor = isExpanded ? index : parent;
+                if (ancestor < 0 && event.key === "Escape") return;
+                event.preventDefault();
+                if (ancestor < 0) {
+                  const root = event.currentTarget.closest(".bookmark-cell-wrap")?.querySelector<HTMLButtonElement>(".bookmark-cell");
+                  root?.focus();
+                  root?.click();
+                  return;
+                }
+                setExpanded((current) => {
+                  const next = new Set(current);
+                  next.delete(visible[ancestor].item);
+                  return next;
+                });
+                hostRef.current?.querySelector<HTMLButtonElement>(`[data-item-index="${ancestor}"]`)?.focus();
+              }}
               disabled={!isFolder && item.url !== undefined && !canOpenBookmark(item.url)}
               aria-expanded={isFolder ? isExpanded : undefined}
               onClick={() => {
@@ -113,14 +128,9 @@ export function FolderPopover({
   onOpen,
   background,
   foreground,
-  showDetails
-}: {
-  nodes: BookmarkItem[];
-  onOpen: (item: BookmarkItem) => void;
-  background: Background;
-  foreground: string;
-  showDetails: boolean;
-}) {
+  showDetails,
+  rowHeight
+}: FolderListProps & { background: Background; foreground: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrollbarDragRef = useRef<{ pointerId: number; startY: number; startScrollTop: number } | null>(null);
@@ -187,7 +197,7 @@ export function FolderPopover({
     >
       <div className="folder-scroll-area" ref={scrollRef} onScroll={(event) => setScrollbar(folderScrollbarState(event.currentTarget))}>
         <div className="folder-scroll-content">
-          <FolderList nodes={nodes} onOpen={onOpen} showDetails={showDetails} />
+          <FolderList nodes={nodes} rowHeight={rowHeight} onOpen={onOpen} showDetails={showDetails} />
         </div>
       </div>
       {scrollbar.visible && (

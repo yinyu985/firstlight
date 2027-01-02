@@ -225,10 +225,10 @@ export function DiffView({ diff, themeMode = "dark", busy = false, onClose, onUs
             </>
           )}
           <button className="button secondary" disabled={busy} onClick={() => dismiss(onUseLeft)}>
-            {t("USE LOCAL", "使用本地版本")}
+            {t("Replace remote with local", "用本机覆盖远端")}
           </button>
-          <button className="button primary" disabled={busy} onClick={() => dismiss(onUseRight)}>
-            {t("USE REMOTE", "使用远程版本")}
+          <button className="button secondary" disabled={busy} onClick={() => dismiss(onUseRight)}>
+            {t("Replace local with remote", "用远端覆盖本机")}
           </button>
         </footer>
       </section>

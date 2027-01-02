@@ -93,8 +93,13 @@ export function NeuroNoise({ className = "dynamic-background", speed = 10, param
       // a complete Neuro canvas.
       const bounds = host.getBoundingClientRect();
       const canvasSize = boundedCanvasSize(bounds.width || window.innerWidth, bounds.height || window.innerHeight);
-      shader.canvasElement.width = canvasSize.width;
-      shader.canvasElement.height = canvasSize.height;
+      const canvas = shader.canvasElement;
+      canvas.width = canvasSize.width;
+      canvas.height = canvasSize.height;
+      // Sizing the drawing buffer doesn't update WebGL's initial 300 × 150
+      // viewport. At DPR 1 Paper sees matching dimensions and skips its resize.
+      const gl = canvas.getContext("webgl2");
+      gl?.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
       shader.setFrame(0);
 
       let raf: number | undefined;

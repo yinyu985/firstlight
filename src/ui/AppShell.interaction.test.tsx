@@ -35,6 +35,55 @@ function Harness({
 }
 
 describe("AppShell interactions", () => {
+  it("blocks remote actions until the token in the field matches the saved connection", async () => {
+    const onUpload = vi.fn();
+    const onCompareRemote = vi.fn();
+    const render = (token: string, error?: string) => (
+      <AppShell
+        state={{
+          target: "extension",
+          bookmarks: [],
+          settings: DEFAULT_SETTINGS,
+          token,
+          tokenConfigured: true,
+          openSetupOnLaunch: false,
+          sync: { phase: "synced", message: "Synced" }
+        }}
+        error={error}
+        onOpenBookmark={vi.fn()}
+        onUpload={onUpload}
+        onCompareRemote={onCompareRemote}
+        onSaveToken={async () => token}
+      />
+    );
+    mounted = await mountUi(render("active"));
+    await click(control("Open settings"));
+    const field = control<HTMLInputElement>("GitHub token");
+    const [upload, compare] = document.querySelectorAll<HTMLButtonElement>(".sync-actions button");
+    expect(upload.disabled).toBe(false);
+    await input(field, "replacement");
+    expect(upload.disabled).toBe(true);
+    expect(compare.disabled).toBe(true);
+    await mounted.render(render("active", "Bad credentials"));
+    await click(upload);
+    await click(compare);
+    expect(onUpload).not.toHaveBeenCalled();
+    expect(onCompareRemote).not.toHaveBeenCalled();
+    await input(field, "");
+    expect(upload.disabled).toBe(true);
+    await click(document.querySelector<HTMLButtonElement>(".restore-token")!);
+    expect(field.value).toBe("active");
+    expect(compare.disabled).toBe(false);
+    await input(field, ' "active" ');
+    await click(document.querySelector<HTMLButtonElement>(".token-row button")!);
+    expect(field.value).toBe("active");
+    expect(compare.disabled).toBe(false);
+    await input(field, "replacement");
+    await mounted.render(render("replacement"));
+    expect(upload.disabled).toBe(false);
+    expect(compare.disabled).toBe(false);
+  });
+
   it("shows domain names for unnamed bookmarks in the grid, folders and search results", async () => {
     const url = "https://bbs.hupu.com/all-gambia";
     const open = vi.fn();
@@ -79,6 +128,28 @@ describe("AppShell interactions", () => {
     expect(document.querySelector(".search-results")?.textContent).toBe("NO RESULTS");
     await key(search, "Escape");
     expect(document.querySelector(".search-results")).toBeNull();
+  });
+
+  it("uses / and Enter outside composition and leaves dialog typing alone", async () => {
+    const open = vi.fn();
+    mounted = await mountUi(<Harness open={open} />);
+    await key(document.body, "/");
+    const field = control<HTMLInputElement>("Search bookmarks");
+    expect(document.activeElement).toBe(field);
+    await input(field, "Guide");
+    await act(async () => {
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, isComposing: true }));
+    });
+    expect(open).not.toHaveBeenCalled();
+    await key(field, "Enter");
+    expect(open).toHaveBeenCalledExactlyOnceWith("https://guide.test");
+    await key(field, "Escape");
+    expect(field.value).toBe("Guide");
+    await click(control("Open settings"));
+    const token = control<HTMLInputElement>("GitHub token");
+    token.focus();
+    await key(token, "/");
+    expect(document.activeElement).toBe(token);
   });
 
   it("keeps the existing grid accessible and expands nested folders", async () => {

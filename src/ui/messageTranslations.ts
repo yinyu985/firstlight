@@ -14,6 +14,8 @@ const messages: Record<string, string> = {
   "Uploading…": "正在上传…",
   "Uploaded to remote": "已上传到远程 Gist",
   "Waiting for local edits to finish": "正在等待本地编辑完成",
+  "Saved locally. Waiting to upload": "已保存到本地，等待上传",
+  "Sync paused. Open Diff to resume.": "同步已暂停，点击「对比」继续",
   "New local changes are waiting to upload": "有新的本地更改待上传",
   "Restoring bookmarks…": "正在恢复书签…",
   "Restored remote snapshot": "已恢复远程快照",

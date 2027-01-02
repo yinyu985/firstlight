@@ -2,6 +2,7 @@ import { createFrameGate } from "./frameBudget";
 import { useEffect, useRef, type ReactElement } from "react";
 import { boundedCanvasSize } from "./canvasSizing";
 import { bindWindowPointer } from "./pointerTracking";
+import { galaxyAngle, galaxyDirection } from "../../shared/dynamicEffects";
 
 // Adapted from React Bits Galaxy by David Haz.
 // See THIRD_PARTY_NOTICES.md for the applicable license and restriction.
@@ -75,10 +76,9 @@ interface Renderer {
     repulsionStrength: WebGLUniformLocation | null;
     resolution: WebGLUniformLocation | null;
     rotation: WebGLUniformLocation | null;
-    rotationSpeed: WebGLUniformLocation | null;
+    spin: WebGLUniformLocation | null;
     saturation: WebGLUniformLocation | null;
-    speed: WebGLUniformLocation | null;
-    starSpeed: WebGLUniformLocation | null;
+    travel: WebGLUniformLocation | null;
     time: WebGLUniformLocation | null;
     transparent: WebGLUniformLocation | null;
     twinkleIntensity: WebGLUniformLocation | null;
@@ -106,23 +106,21 @@ uniform float uTime;
 uniform vec3 uResolution;
 uniform vec2 uFocal;
 uniform vec2 uRotation;
-uniform float uStarSpeed;
+uniform float uTravel;
 uniform float uDensity;
 uniform float uHueShift;
-uniform float uSpeed;
 uniform vec2 uMouse;
 uniform float uGlowIntensity;
 uniform float uSaturation;
 uniform bool uMouseRepulsion;
 uniform float uTwinkleIntensity;
-uniform float uRotationSpeed;
+uniform float uSpin;
 uniform float uRepulsionStrength;
 uniform float uMouseActiveFactor;
 uniform float uAutoCenterRepulsion;
 uniform bool uTransparent;
 varying vec2 vUv;
 
-#define NUM_LAYER 4.0
 #define STAR_COLOR_CUTOFF 0.2
 #define MAT45 mat2(0.7071, -0.7071, 0.7071, 0.7071)
 #define PERIOD 3.0
@@ -155,17 +153,18 @@ vec3 hsv2rgb(vec3 color) {
 
 float Star(vec2 uv, float flare) {
   float distanceToStar = length(uv);
-  float brightness = (0.05 * uGlowIntensity) / distanceToStar;
+  float brightness = (0.046 * uGlowIntensity) / max(distanceToStar, 0.0001);
   float rays = smoothstep(0.0, 1.0, 1.0 - abs(uv.x * uv.y * 1000.0));
-  brightness += rays * flare * uGlowIntensity;
+  float rayLight = flare * uGlowIntensity * (1.0 - smoothstep(0.025, 0.26, distanceToStar));
+  brightness += rays * rayLight;
   uv *= MAT45;
   rays = smoothstep(0.0, 1.0, 1.0 - abs(uv.x * uv.y * 1000.0));
-  brightness += rays * 0.3 * flare * uGlowIntensity;
-  brightness *= smoothstep(1.0, 0.2, distanceToStar);
+  brightness += rays * 0.25 * rayLight;
+  brightness *= 1.0 - smoothstep(0.12, 0.55, distanceToStar);
   return brightness;
 }
 
-vec3 StarLayer(vec2 uv) {
+vec3 StarLayer(vec2 uv, float proximity) {
   vec3 layerColor = vec3(0.0);
   vec2 gridPosition = fract(uv) - 0.5;
   vec2 gridId = floor(uv);
@@ -176,8 +175,8 @@ vec3 StarLayer(vec2 uv) {
       vec2 starId = gridId + offset;
       float seed = Hash21(starId);
       float size = fract(seed * 345.32);
-      float gloss = tri(uStarSpeed / (PERIOD * seed + 1.0));
-      float flareSize = smoothstep(0.9, 1.0, size) * gloss;
+      float gloss = tri(uTravel / (PERIOD * seed + 1.0));
+      float flareSize = smoothstep(0.92, 1.0, size) * gloss * (0.35 + 0.45 * proximity);
 
       float red = smoothstep(STAR_COLOR_CUTOFF, 1.0, Hash21(starId + 1.0)) + STAR_COLOR_CUTOFF;
       float blue = smoothstep(STAR_COLOR_CUTOFF, 1.0, Hash21(starId + 3.0)) + STAR_COLOR_CUTOFF;
@@ -190,11 +189,11 @@ vec3 StarLayer(vec2 uv) {
       baseColor = hsv2rgb(vec3(hue, saturation, brightness));
 
       vec2 drift = vec2(
-        tris(seed * 34.0 + uTime * uSpeed / 10.0),
-        tris(seed * 38.0 + uTime * uSpeed / 30.0)
+        tris(seed * 34.0 + uTime * (0.005 + 0.06 * proximity)),
+        tris(seed * 38.0 + uTime * (0.002 + 0.03 * proximity))
       ) - 0.5;
       float star = Star(gridPosition - offset - drift, flareSize);
-      float twinkle = trisn(uTime * uSpeed + seed * 6.2831) * 0.5 + 1.0;
+      float twinkle = trisn(uTime * (0.35 + 0.55 * seed) + seed * 6.2831) * 0.5 + 1.0;
       star *= mix(1.0, twinkle, uTwinkleIntensity);
       layerColor += star * size * baseColor;
     }
@@ -207,33 +206,31 @@ void main() {
   vec2 uv = (vUv * uResolution.xy - focalPixels) / uResolution.y;
   vec2 normalizedMouse = uMouse - vec2(0.5);
 
+  vec2 displacement;
   if (uAutoCenterRepulsion > 0.0) {
-    float centerDistance = length(uv);
-    vec2 repulsion = normalize(uv) * (uAutoCenterRepulsion / (centerDistance + 0.1));
-    uv += repulsion * 0.05;
+    float d = length(uv);
+    displacement = uv * (0.05 * uAutoCenterRepulsion / (max(d, 0.015) * (d + 0.1)));
   } else if (uMouseRepulsion) {
-    vec2 mouseUv = (uMouse * uResolution.xy - focalPixels) / uResolution.y;
-    float mouseDistance = length(uv - mouseUv);
-    vec2 repulsion = normalize(uv - mouseUv) * (uRepulsionStrength / (mouseDistance + 0.1));
-    uv += repulsion * 0.05 * uMouseActiveFactor;
+    vec2 offset = (vUv - uMouse) * vec2(uResolution.z, 1.0);
+    float d = length(offset);
+    displacement = offset * (0.05 * uMouseActiveFactor * uRepulsionStrength / (max(d, 0.03) * (d + 0.1)));
   } else {
-    uv += normalizedMouse * 0.1 * uMouseActiveFactor;
+    displacement = normalizedMouse * 0.1 * uMouseActiveFactor;
   }
 
-  float automaticRotation = uTime * uRotationSpeed;
-  mat2 automaticRotationMatrix = mat2(
-    cos(automaticRotation), -sin(automaticRotation),
-    sin(automaticRotation), cos(automaticRotation)
-  );
-  uv = automaticRotationMatrix * uv;
-  uv = mat2(uRotation.x, -uRotation.y, uRotation.y, uRotation.x) * uv;
-
-  vec3 color = vec3(0.0);
-  for (float layer = 0.0; layer < 1.0; layer += 1.0 / NUM_LAYER) {
-    float depth = fract(layer + uStarSpeed * uSpeed);
-    float scale = mix(20.0 * uDensity, 0.5 * uDensity, depth);
-    float fade = depth * smoothstep(1.0, 0.9, depth);
-    color += StarLayer(uv * scale + layer * 453.32) * fade;
+  // A distant reference plane and three advancing layers. Parallax changes
+  // with depth; each moving layer is dark at both ends of its travel cycle.
+  mat2 orientation = mat2(uRotation.x, -uRotation.y, uRotation.y, uRotation.x);
+  vec3 color = StarLayer(orientation * (uv + displacement * 0.035) * (22.0 * uDensity), 0.0) * 0.32;
+  float c = cos(uSpin), s = sin(uSpin);
+  mat2 rotation = mat2(c, -s, s, c) * orientation;
+  for (int i = 0; i < 3; i++) {
+    float depth = fract((float(i) + 0.45) / 3.0 + uTravel);
+    float proximity = depth * depth;
+    float scale = mix(15.0, 2.4, depth) * uDensity;
+    float fade = smoothstep(0.0, 0.22, depth) * (1.0 - smoothstep(0.86, 1.0, depth));
+    vec2 position = rotation * (uv + displacement * (0.12 + 0.92 * proximity));
+    color += StarLayer(position * scale + float(i + 1) * 113.33, proximity) * fade * (0.38 + 0.68 * depth);
   }
 
   if (uTransparent) {
@@ -261,8 +258,7 @@ export function resolveGalaxySettings(parameters: GalaxyParameters = {}): Galaxy
   return {
     focalX: clampValue(numericValue(parameters.focalX, 0.5), 0, 1),
     focalY: clampValue(numericValue(parameters.focalY, 0.5), 0, 1),
-    rotationX: clampValue(numericValue(parameters.rotationX, 1), -1, 1),
-    rotationY: clampValue(numericValue(parameters.rotationY, 0), -1, 1),
+    ...galaxyDirection(galaxyAngle(parameters.rotationX ?? 1, parameters.rotationY ?? 0)),
     starSpeed: clampValue(numericValue(parameters.starSpeed, 0.5), 0, 2),
     density: clampValue(numericValue(parameters.density, 1), 0.1, 3),
     hueShift: clampValue(numericValue(parameters.hueShift, 140), 0, 360),
@@ -353,10 +349,9 @@ function createRenderer(canvas: HTMLCanvasElement): Renderer | null {
       repulsionStrength: gl.getUniformLocation(program, "uRepulsionStrength"),
       resolution: gl.getUniformLocation(program, "uResolution"),
       rotation: gl.getUniformLocation(program, "uRotation"),
-      rotationSpeed: gl.getUniformLocation(program, "uRotationSpeed"),
+      spin: gl.getUniformLocation(program, "uSpin"),
       saturation: gl.getUniformLocation(program, "uSaturation"),
-      speed: gl.getUniformLocation(program, "uSpeed"),
-      starSpeed: gl.getUniformLocation(program, "uStarSpeed"),
+      travel: gl.getUniformLocation(program, "uTravel"),
       time: gl.getUniformLocation(program, "uTime"),
       transparent: gl.getUniformLocation(program, "uTransparent"),
       twinkleIntensity: gl.getUniformLocation(program, "uTwinkleIntensity")
@@ -390,6 +385,7 @@ export function Galaxy({ className = "dynamic-background", speed = 1, parameters
     let animationFrame: number | null = null;
     let elapsed = 0;
     let starPhase = 0;
+    let spin = 0;
     let lastFrame: number | null = null;
     let disposed = false;
     const canDraw = createFrameGate();
@@ -428,8 +424,10 @@ export function Galaxy({ className = "dynamic-background", speed = 1, parameters
       lastFrame = timestamp;
       const settings = runtimeRef.current;
       if (!settings.disableAnimation) {
-        elapsed += delta;
-        starPhase = (elapsed * settings.starSpeed) / 10;
+        const step = delta * settings.speed;
+        elapsed += step;
+        starPhase += (step * settings.starSpeed) / 10;
+        spin += step * settings.rotationSpeed;
       }
       const mouse = mouseRef.current;
       if (!settings.mouseInteraction) mouse.targetActive = 0;
@@ -448,16 +446,15 @@ export function Galaxy({ className = "dynamic-background", speed = 1, parameters
       gl.uniform3f(uniforms.resolution, canvas.width, canvas.height, canvas.width / Math.max(1, canvas.height));
       gl.uniform2f(uniforms.focal, settings.focalX, settings.focalY);
       gl.uniform2f(uniforms.rotation, settings.rotationX, settings.rotationY);
-      gl.uniform1f(uniforms.starSpeed, starPhase);
+      gl.uniform1f(uniforms.travel, starPhase);
       gl.uniform1f(uniforms.density, settings.density);
       gl.uniform1f(uniforms.hueShift, settings.hueShift);
-      gl.uniform1f(uniforms.speed, settings.speed);
       gl.uniform2f(uniforms.mouse, mouse.smoothX, mouse.smoothY);
       gl.uniform1f(uniforms.glowIntensity, settings.glowIntensity);
       gl.uniform1f(uniforms.saturation, settings.saturation);
       gl.uniform1i(uniforms.mouseRepulsion, settings.mouseRepulsion ? 1 : 0);
       gl.uniform1f(uniforms.twinkleIntensity, settings.twinkleIntensity);
-      gl.uniform1f(uniforms.rotationSpeed, settings.rotationSpeed);
+      gl.uniform1f(uniforms.spin, spin);
       gl.uniform1f(uniforms.repulsionStrength, settings.repulsionStrength);
       gl.uniform1f(uniforms.mouseActiveFactor, mouse.smoothActive);
       gl.uniform1f(uniforms.autoCenterRepulsion, settings.autoCenterRepulsion);

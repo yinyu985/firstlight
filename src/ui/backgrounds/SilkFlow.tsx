@@ -1,6 +1,7 @@
 import { createFrameGate } from "./frameBudget";
 import { useEffect, useLayoutEffect, useRef, type ReactElement } from "react";
 import { saveSilkPoster } from "../silkPoster";
+import { SILK_DEFAULT_COLORS } from "../../shared/dynamicEffects";
 import { boundedCanvasSize } from "./canvasSizing";
 
 // Adapted from React Bits Silk by David Haz.
@@ -29,7 +30,8 @@ export interface SilkFlowProps {
 }
 
 interface SilkFlowRuntime extends SilkFlowSettings {
-  color: [number, number, number];
+  from: [number, number, number];
+  to: [number, number, number];
 }
 
 interface Renderer {
@@ -38,11 +40,12 @@ interface Renderer {
   position: number;
   program: WebGLProgram;
   uniforms: {
-    color: WebGLUniformLocation | null;
+    from: WebGLUniformLocation | null;
+    to: WebGLUniformLocation | null;
     noiseIntensity: WebGLUniformLocation | null;
     rotation: WebGLUniformLocation | null;
     scale: WebGLUniformLocation | null;
-    speed: WebGLUniformLocation | null;
+    aspect: WebGLUniformLocation | null;
     time: WebGLUniformLocation | null;
   };
 }
@@ -66,18 +69,17 @@ precision mediump float;
 
 varying vec2 vUv;
 uniform float uTime;
-uniform vec3 uColor;
-uniform float uSpeed;
+uniform vec3 uFrom;
+uniform vec3 uTo;
+uniform vec2 uAspect;
 uniform float uScale;
 uniform float uRotation;
 uniform float uNoiseIntensity;
 
-const float e = 2.71828182845904523536;
-
-float noise(vec2 textureCoordinate) {
-  float base = e;
-  vec2 randomPair = base * sin(base * textureCoordinate);
-  return fract(randomPair.x * randomPair.y * (1.0 + textureCoordinate.x));
+float grain(vec2 pixel) {
+  vec3 p = fract(pixel.xyx * vec3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.x + p.y) * p.z) - 0.5;
 }
 
 vec2 rotateUvs(vec2 uv, float angle) {
@@ -88,25 +90,26 @@ vec2 rotateUvs(vec2 uv, float angle) {
 }
 
 void main() {
-  float randomNoise = noise(gl_FragCoord.xy);
-  vec2 uv = rotateUvs(vUv * uScale, uRotation);
-  vec2 textureCoordinate = uv * uScale;
-  float timeOffset = uSpeed * uTime;
+  // Work in cloth coordinates: x follows the weave, y crosses the folds.
+  vec2 p = rotateUvs((vUv - 0.5) * uAspect, uRotation - 0.66) * uScale;
+  float sweep = p.y + 0.30 * sin(1.75 * p.x + 2.1 * p.y + 0.43 * uTime)
+                    + 0.12 * sin(3.4 * p.x - 2.25 * p.y - 0.31 * uTime);
+  float fold = 10.5 * sweep + 1.6 * sin(3.7 * sweep + p.x - 0.48 * uTime);
+  float tension = 0.5 + 0.5 * cos(2.8 * p.x - 2.1 * sweep + 0.58 * uTime);
+  fold += (0.12 + 0.32 * tension) * sin(1.83 * fold + 1.4 * p.x - 0.83 * uTime);
 
-  textureCoordinate.y += 0.03 * sin(8.0 * textureCoordinate.x - timeOffset);
-
-  float pattern = 0.6 + 0.4 * sin(
-    5.0 * (
-      textureCoordinate.x + textureCoordinate.y
-      + cos(3.0 * textureCoordinate.x + 5.0 * textureCoordinate.y)
-      + 0.02 * timeOffset
-    )
-    + sin(20.0 * (textureCoordinate.x + textureCoordinate.y - 0.1 * timeOffset))
-  );
-
-  vec4 color = vec4(uColor, 1.0) * vec4(pattern) - randomNoise / 15.0 * uNoiseIntensity;
-  color.a = 1.0;
-  gl_FragColor = color;
+  // Broad shaded valleys, with a narrower highlight on the facing slope.
+  float face = 0.5 + 0.5 * sin(fold);
+  float sheen = pow(0.5 + 0.5 * sin(fold + 0.78), 9.0) * (0.42 + 0.58 * tension);
+  float drape = 0.78 + 0.22 * cos(2.0 * sweep - p.x + 0.25 * uTime);
+  // Both dyes travel with the fabric. Blend their light before applying the
+  // fold shading so either color can appear in both highlights and shadows.
+  float dyePhase = 1.35 * p.x + 2.35 * sweep - 0.34 * uTime + 0.4 * sin(fold + 0.35);
+  float blend = smoothstep(-0.78, 0.78, sin(dyePhase));
+  vec3 dye = sqrt(mix(uFrom * uFrom, uTo * uTo, blend));
+  vec3 color = dye * ((0.16 + 0.62 * face) * drape + 0.46 * sheen);
+  color += uNoiseIntensity * grain(gl_FragCoord.xy) * 0.025;
+  gl_FragColor = vec4(color, 1.0);
 }
 `;
 
@@ -122,14 +125,14 @@ export function resolveSilkFlowSettings(speed = 9, parameters: SilkFlowParameter
   return {
     speed: clampValue(numericValue(speed, 9), 0, 20),
     scale: clampValue(numericValue(parameters.scale, 2), 0.1, 5),
-    noiseIntensity: clampValue(numericValue(parameters.noiseIntensity, 3), 0, 5),
+    noiseIntensity: clampValue(numericValue(parameters.noiseIntensity, 1.2), 0, 5),
     rotation: clampValue(numericValue(parameters.rotation, 0), 0, 6.28)
   };
 }
 
-export function silkFlowColor(hex: string, fallback = "#48b676"): [number, number, number] {
+export function silkFlowColor(hex: string, fallback: string = SILK_DEFAULT_COLORS.from): [number, number, number] {
   const valid = /^#[0-9a-f]{6}$/i.test(hex) ? hex : fallback;
-  const resolved = /^#[0-9a-f]{6}$/i.test(valid) ? valid : "#48b676";
+  const resolved = /^#[0-9a-f]{6}$/i.test(valid) ? valid : SILK_DEFAULT_COLORS.from;
   return [Number.parseInt(resolved.slice(1, 3), 16) / 255, Number.parseInt(resolved.slice(3, 5), 16) / 255, Number.parseInt(resolved.slice(5, 7), 16) / 255];
 }
 
@@ -195,11 +198,12 @@ function createRenderer(canvas: HTMLCanvasElement): Renderer | null {
     position,
     program,
     uniforms: {
-      color: gl.getUniformLocation(program, "uColor"),
+      from: gl.getUniformLocation(program, "uFrom"),
+      to: gl.getUniformLocation(program, "uTo"),
       noiseIntensity: gl.getUniformLocation(program, "uNoiseIntensity"),
       rotation: gl.getUniformLocation(program, "uRotation"),
       scale: gl.getUniformLocation(program, "uScale"),
-      speed: gl.getUniformLocation(program, "uSpeed"),
+      aspect: gl.getUniformLocation(program, "uAspect"),
       time: gl.getUniformLocation(program, "uTime")
     }
   };
@@ -211,14 +215,22 @@ function destroyRenderer(renderer: Renderer | null): void {
   renderer.gl.deleteProgram(renderer.program);
 }
 
-export function SilkFlow({ className = "dynamic-background", from = "#48b676", speed = 9, parameters, rememberPoster }: SilkFlowProps): ReactElement {
+export function SilkFlow({
+  className = "dynamic-background",
+  from = SILK_DEFAULT_COLORS.from,
+  to = SILK_DEFAULT_COLORS.to,
+  speed = 9,
+  parameters,
+  rememberPoster
+}: SilkFlowProps): ReactElement {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const invalidateRef = useRef<(() => void) | null>(null);
   const resolved = resolveSilkFlowSettings(speed, parameters);
-  const signature = JSON.stringify([from, resolved.scale, resolved.noiseIntensity, resolved.rotation]);
+  const signature = `satin2:${JSON.stringify([from, to, resolved.scale, resolved.noiseIntensity, resolved.rotation])}`;
   const poster = useRef({ signature, pending: true });
-  const runtimeRef = useRef<SilkFlowRuntime>({ ...resolved, color: silkFlowColor(from) });
-  runtimeRef.current = { ...resolved, color: silkFlowColor(from) };
+  const runtime = { ...resolved, from: silkFlowColor(from), to: silkFlowColor(to, SILK_DEFAULT_COLORS.to) };
+  const runtimeRef = useRef<SilkFlowRuntime>(runtime);
+  runtimeRef.current = runtime;
 
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
@@ -260,9 +272,9 @@ export function SilkFlow({ className = "dynamic-background", from = "#48b676", s
         return;
       }
       const delta = lastFrame === null ? 0 : Math.min((timestamp - lastFrame) / 1000, 0.05);
-      lastFrame = timestamp;
-      elapsed += delta * 0.1;
       const settings = runtimeRef.current;
+      lastFrame = settings.speed === 0 ? null : timestamp;
+      elapsed += delta * 0.1 * settings.speed;
       const { gl, position, program, uniforms } = renderer;
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.useProgram(program);
@@ -270,8 +282,10 @@ export function SilkFlow({ className = "dynamic-background", from = "#48b676", s
       gl.enableVertexAttribArray(position);
       gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
       gl.uniform1f(uniforms.time, elapsed);
-      gl.uniform3f(uniforms.color, settings.color[0], settings.color[1], settings.color[2]);
-      gl.uniform1f(uniforms.speed, settings.speed);
+      gl.uniform3f(uniforms.from, ...settings.from);
+      gl.uniform3f(uniforms.to, ...settings.to);
+      const aspect = Math.sqrt(canvas.width / canvas.height);
+      gl.uniform2f(uniforms.aspect, aspect, 1 / aspect);
       gl.uniform1f(uniforms.scale, settings.scale);
       gl.uniform1f(uniforms.rotation, settings.rotation);
       gl.uniform1f(uniforms.noiseIntensity, settings.noiseIntensity);
@@ -330,7 +344,7 @@ export function SilkFlow({ className = "dynamic-background", from = "#48b676", s
 
   useEffect(() => {
     invalidateRef.current?.();
-  }, [from, speed, parameters]);
+  }, [from, to, speed, parameters]);
 
   useEffect(() => {
     if (rememberPoster === undefined || poster.current.signature === signature) return;

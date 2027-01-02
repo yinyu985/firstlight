@@ -68,7 +68,7 @@ export interface DynamicEffectDefinition {
   defaultParameters: DynamicEffectParameters;
 }
 
-export const DYNAMIC_EFFECTS = ["flow", "silk", "aura", "smoke", "cells", "flash", "dotGrid", "lightPillar", "galaxy", "snow", "neuroNoise"] as const;
+export const DYNAMIC_EFFECTS = ["flow", "silk", "aura", "cells", "flash", "dotGrid", "lightPillar", "galaxy", "snow", "neuroNoise"] as const;
 
 export type DynamicEffect = (typeof DYNAMIC_EFFECTS)[number];
 
@@ -123,22 +123,13 @@ const effectSpec = (
 
 const SILK_PARAMETERS = [
   withHint(range("scale", "纹理大小", 0.1, 5, 0.1, 2), "数值越大，丝绸褶皱越密、范围越小"),
-  withHint(range("noiseIntensity", "颗粒强度", 0, 5, 0.1, 3), "控制丝绸表面的细小明暗颗粒"),
+  withHint(range("noiseIntensity", "颗粒强度", 0, 5, 0.1, 1.2), "控制丝绸表面的细小明暗颗粒"),
   withHint(range("rotation", "纹理旋转角度", 0, 6.28, 0.01, 0), "以弧度旋转整片丝绸褶皱的方向")
 ] as const;
 
-export const SILK_DEFAULT_COLORS = {
-  silk: "#48b676"
-} as const;
+export const SILK_DEFAULT_COLORS = { from: "#48b676", to: "#496bee" } as const;
 
 const CELLS_PARAMETERS = [withHint(range("wallThickness", "边界粗细", 0.3, 2.5, 0.05, 1), "控制每个细胞形状之间的分界线宽度")] as const;
-
-const SMOKE_PARAMETERS = [
-  withHint(range("smokeCount", "烟雾层数", 1, 6, 1, 4, true), "控制同时出现多少股烟雾"),
-  withHint(range("density", "烟雾浓度", 0.35, 1.5, 0.05, 0.9), "数值越大，烟雾越厚、遮盖越明显"),
-  withHint(range("turbulence", "翻滚程度", 0, 2, 0.05, 1), "控制烟雾弯曲和翻涌的幅度"),
-  withHint(range("spread", "烟雾大小", 0.5, 2, 0.05, 1), "控制每股烟雾占据的范围")
-] as const;
 
 const CELLS_SPEC: DynamicEffectDefinition = {
   id: "cells",
@@ -175,7 +166,7 @@ const DOT_GRID_PARAMETERS = [
 
 const LIGHT_PILLAR_PARAMETERS = [
   withHint(range("rotation", "光柱旋转角度", -180, 180, 1, 0, true), "控制整根光柱向左或向右倾斜"),
-  withHint(range("pillarWidth", "光柱宽度", 0.5, 12, 0.1, 8), "控制光柱横向覆盖的范围"),
+  withHint(range("pillarWidth", "光柱宽度", 0.5, 12, 0.1, 3.5), "控制光柱横向覆盖的范围"),
   withHint(range("pillarHeight", "光柱高度", 0.1, 2, 0.05, 0.4), "控制光柱纵向延伸的长度")
 ] as const;
 
@@ -187,8 +178,9 @@ export const LIGHT_PILLAR_DEFAULT_COLORS = {
 const GALAXY_PARAMETERS = [
   withHint(range("focalX", "中心左右位置", 0, 1, 0.01, 0.5), "移动星河汇聚中心：0 在最左，1 在最右"),
   withHint(range("focalY", "中心上下位置", 0, 1, 0.01, 0.5), "移动星河汇聚中心：0 在最下，1 在最上"),
-  withHint(range("rotationX", "画面朝向 · 横向值", -1, 1, 0.01, 1), "和纵向值一起改变星河的倾斜与朝向"),
-  withHint(range("rotationY", "画面朝向 · 纵向值", -1, 1, 0.01, 0), "和横向值一起改变星河的倾斜与朝向"),
+  // The snapshot stores a direction. The UI exposes its angle, never the two components.
+  hiddenRange("rotationX", "画面朝向 · 横向值", -1, 1, 0.01, 1),
+  hiddenRange("rotationY", "画面朝向 · 纵向值", -1, 1, 0.01, 0),
   withHint(range("starSpeed", "星层推进速度", 0, 2, 0.05, 0.5), "控制远近星层穿过画面的速度"),
   withHint(range("density", "星星密度", 0.1, 3, 0.05, 1), "数值越大，画面里的星星越多"),
   withHint(range("hueShift", "星星色调", 0, 360, 1, 140, true), "沿色环整体改变星星的颜色"),
@@ -248,6 +240,32 @@ const NEURO_NOISE_PARAMETERS = [
   withHint(range("scale", "纹理大小", 0.1, 4, 0.05, 1), "数值越大，神经纹理显示得越细密"),
   withHint(range("rotation", "纹理旋转角度", -180, 180, 1, 0), "控制整片神经纹理的朝向")
 ] as const;
+
+export const DOT_BACKGROUND = "#080f19";
+
+// A new effect must not borrow the last renderer's color inputs. For instance,
+// both of Flash's stored channels are black.
+export const EFFECT_COLORS = {
+  flow: { from: "#121d41", to: "#157c80" },
+  cells: { from: "#091827", to: "#68c0cf" },
+  dotGrid: { from: "#314761", to: "#76ebff" },
+  lightPillar: { from: LIGHT_PILLAR_DEFAULT_COLORS.top, to: LIGHT_PILLAR_DEFAULT_COLORS.bottom },
+  galaxy: GALAXY_DEFAULT_COLORS,
+  snow: { from: SNOW_DEFAULT_COLORS.snow, to: SNOW_DEFAULT_COLORS.background },
+  silk: SILK_DEFAULT_COLORS,
+  flash: { from: "#000000", to: "#000000" }
+} satisfies Record<Exclude<DynamicEffect, "neuroNoise" | "aura">, { from: string; to: string }>;
+
+export function galaxyAngle(x: unknown, y: unknown) {
+  if (typeof x !== "number" || typeof y !== "number" || !Number.isFinite(x) || !Number.isFinite(y) || (x === 0 && y === 0)) return 0;
+  const degrees = (Math.atan2(y, x) * 180) / Math.PI;
+  return degrees < 0 ? degrees + 360 : degrees;
+}
+
+export function galaxyDirection(degrees: number) {
+  const radians = (degrees * Math.PI) / 180;
+  return { rotationX: Math.cos(radians), rotationY: Math.sin(radians) };
+}
 
 const FLASH_SPEC = effectSpec(
   "flash",
@@ -310,18 +328,11 @@ const NEURO_NOISE_SPEC = effectSpec(
   { min: 0, max: 4, step: 0.01, defaultValue: 1, label: "流动速度", hint: "控制神经纹理持续变化的快慢；0 表示静止" },
   NEURO_NOISE_PARAMETERS
 );
-const SMOKE_SPEC = effectSpec(
-  "smoke",
-  "SMOKE",
-  { min: 10, max: 20, step: 1, defaultValue: 12, integer: true, label: "飘动速度", hint: "控制烟雾整体向上流动的快慢" },
-  SMOKE_PARAMETERS
-);
 
 export const DYNAMIC_EFFECT_DEFINITIONS: readonly DynamicEffectDefinition[] = [
   FLOW_SPEC,
   SILK_SPEC,
   AURA_SPEC,
-  SMOKE_SPEC,
   CELLS_SPEC,
   FLASH_SPEC,
   DOT_GRID_SPEC,

@@ -3,7 +3,6 @@ import {
   Suspense,
   lazy,
   useCallback,
-  useDeferredValue,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -12,7 +11,7 @@ import {
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent
 } from "react";
-import { ArrowRight, Notebook, Search, Settings, X } from "lucide-react";
+import { ArrowRight, Notebook, Settings, X } from "lucide-react";
 import type {
   Background,
   BookmarkAlignment,
@@ -32,11 +31,12 @@ import {
   getDynamicEffectDefinition,
   DEFAULT_AURA,
   DYNAMIC_EFFECT_DEFINITIONS,
-  GALAXY_DEFAULT_COLORS,
-  LIGHT_PILLAR_DEFAULT_COLORS,
+  DOT_BACKGROUND,
+  EFFECT_COLORS,
   NEURO_NOISE_DEFAULT_COLORS,
   SNOW_DEFAULT_COLORS,
-  SILK_DEFAULT_COLORS,
+  galaxyAngle,
+  galaxyDirection,
   type SelectParameterDefinition,
   type ToggleParameterDefinition,
   normalizeDynamicParameters,
@@ -45,7 +45,9 @@ import {
 import { TEXTURE_DEFINITIONS, getTextureDefinition, normalizeTexture, textureCssVariables } from "../shared/textures";
 import type { AppState } from "../shared/protocol";
 import { canOpenBookmark } from "../shared/url";
-import { countBookmarkUrls as countUrls, createBookmarkIndex, getBookmarkTitle, searchBookmarkIndex } from "./bookmarks";
+import { countBookmarkUrls as countUrls, createBookmarkIndex, getBookmarkTitle } from "./bookmarks";
+import { BookmarkSearch } from "./BookmarkSearch";
+import { fitGrid, type ContentFrame } from "./homeLayout";
 import { Picker } from "./Picker";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { useModalIsolation } from "./useModalIsolation";
@@ -79,7 +81,7 @@ interface Props {
   openSetupOnLaunch?: boolean;
   onOpenBookmark: (url: string) => void;
   onSaveSettings?: (settings: SyncedSettings) => void;
-  onSaveToken?: (token: string, rememberToken: boolean) => void;
+  onSaveToken?: (token: string, rememberToken: boolean) => void | Promise<string | undefined>;
   onRefresh?: () => void;
   onUpload?: () => void;
   onImportBookmarks?: () => void;
@@ -96,38 +98,32 @@ type ColorControlDynamicBackground = Exclude<DynamicBackgroundSettings, { effect
   effect: Exclude<DynamicEffect, "neuroNoise" | "flash">;
 };
 
-const GRID_COLUMN_WIDTH = 210;
-const GRID_COLUMN_MIN_WIDTH = 170;
-const GRID_COLUMN_GAP = 1;
-const GRID_COLUMN_COMPACT_GAP = 1;
-
-interface GridFit {
-  columns: number;
-  columnWidth: number;
-  gap: number;
-}
-
-function fitGrid(columns: number, viewportWidth: number): GridFit {
-  const available = viewportWidth * 0.8;
-  const naturalWidth = columns * GRID_COLUMN_WIDTH + (columns - 1) * GRID_COLUMN_GAP;
-  if (naturalWidth <= available) return { columns, columnWidth: GRID_COLUMN_WIDTH, gap: GRID_COLUMN_GAP };
-
-  const elasticWidth = (available - (columns - 1) * GRID_COLUMN_COMPACT_GAP) / columns;
-  if (elasticWidth >= GRID_COLUMN_MIN_WIDTH) {
-    return { columns, columnWidth: Math.min(GRID_COLUMN_WIDTH, elasticWidth), gap: GRID_COLUMN_COMPACT_GAP };
-  }
-
-  const fittedColumns = Math.max(1, Math.floor((available + GRID_COLUMN_COMPACT_GAP) / (GRID_COLUMN_MIN_WIDTH + GRID_COLUMN_COMPACT_GAP)));
-  const fittedWidth = (available - (fittedColumns - 1) * GRID_COLUMN_COMPACT_GAP) / fittedColumns;
-  return {
-    columns: Math.min(columns, fittedColumns),
-    columnWidth: Math.min(GRID_COLUMN_WIDTH, fittedWidth),
-    gap: GRID_COLUMN_COMPACT_GAP
-  };
+function useHomeViewport() {
+  const [width, setWidth] = useState(() => window.innerWidth);
+  const [touch, setTouch] = useState(() => window.matchMedia("(pointer: coarse)").matches);
+  useLayoutEffect(() => {
+    const media = window.matchMedia("(pointer: coarse)");
+    const update = () => {
+      setWidth(window.innerWidth);
+      setTouch(media.matches);
+    };
+    update();
+    window.addEventListener("resize", update);
+    media.addEventListener("change", update);
+    return () => {
+      window.removeEventListener("resize", update);
+      media.removeEventListener("change", update);
+    };
+  }, []);
+  return { width, touch: touch || width <= 600 };
 }
 
 export function backgroundImageCss(background: Background): string {
   if (background.type === "solid") return "none";
+  if (background.type === "dynamic" && background.effect === "dotGrid") return "none";
+  if (background.type === "dynamic" && background.effect === "silk") {
+    return background.from === background.to ? "none" : `linear-gradient(135deg in oklab, ${background.from}, ${background.to})`;
+  }
   if (background.type === "dynamic" && background.effect === "aura") {
     const { thirdColor, fourthColor } = normalizeDynamicParameters("aura", background.parameters);
     return [
@@ -139,11 +135,7 @@ export function backgroundImageCss(background: Background): string {
   }
   if (
     background.type === "dynamic" &&
-    (background.effect === "neuroNoise" ||
-      background.effect === "lightPillar" ||
-      background.effect === "snow" ||
-      background.effect === "silk" ||
-      background.effect === "flash")
+    (background.effect === "neuroNoise" || background.effect === "lightPillar" || background.effect === "snow" || background.effect === "flash")
   )
     return "none";
   return `linear-gradient(${background.angle}deg in oklab, ${background.from}, ${background.to})`;
@@ -153,6 +145,7 @@ export function backgroundColorCss(background: Background): string {
   if (background.type === "solid") return background.color;
   if (background.type === "dynamic" && background.effect === "neuroNoise") return "#070b12";
   if (background.type === "dynamic" && (background.effect === "lightPillar" || background.effect === "aura")) return "#000000";
+  if (background.type === "dynamic" && background.effect === "dotGrid") return DOT_BACKGROUND;
   if (background.type === "dynamic" && background.effect === "snow") return SNOW_DEFAULT_COLORS.background;
   if (background.type === "dynamic" && background.effect === "silk") return background.from;
   if (background.type === "dynamic" && background.effect === "flash") return "#000000";
@@ -219,6 +212,8 @@ function dynamicColorHint(effect: DynamicEffect): string {
   switch (effect) {
     case "aura":
       return "设置前两团光晕的颜色";
+    case "silk":
+      return "两种颜色随丝绸褶皱流动，选相同颜色可使用单色";
     case "dotGrid":
       return "左侧是圆点常态颜色，右侧是鼠标靠近时的发光颜色";
     case "lightPillar":
@@ -411,6 +406,26 @@ function DynamicEffectParameterRows({
   );
 }
 
+// Common controls stay at hand; renderer-specific fine tuning is opt-in.
+function EffectControls(props: Parameters<typeof DynamicEffectParameterRows>[0]) {
+  const { t } = useI18n();
+  const visible = props.definitions.filter((spec) => !spec.hidden);
+  if (visible.length <= 4) return <DynamicEffectParameterRows {...props} />;
+  const common = visible.filter(
+    (spec) =>
+      spec.kind === "color" || spec.kind === "select" || ["density", "flakeSize", "disableAnimation", "autoMotion", "splatRadius", "scale"].includes(spec.key)
+  );
+  return (
+    <>
+      <DynamicEffectParameterRows {...props} definitions={common} />
+      <details className="effect-details">
+        <summary>{t("More effect settings", "更多动效设置")}</summary>
+        <DynamicEffectParameterRows {...props} definitions={visible.filter((spec) => !common.includes(spec))} />
+      </details>
+    </>
+  );
+}
+
 function normalizeDynamicAngle(angle: number): number {
   const safe = Number.isFinite(angle) ? angle : 0;
   const wrapped = safe % 360;
@@ -509,26 +524,11 @@ function baselineDynamicBackground(from: Background, effect: DynamicEffect, prof
     };
   }
   if (effect === "aura") return DEFAULT_AURA;
-  const source = genericColorSettings(from);
-  const colors =
-    effect === "lightPillar"
-      ? { from: LIGHT_PILLAR_DEFAULT_COLORS.top, to: LIGHT_PILLAR_DEFAULT_COLORS.bottom }
-      : effect === "galaxy"
-        ? GALAXY_DEFAULT_COLORS
-        : effect === "snow"
-          ? { from: SNOW_DEFAULT_COLORS.snow, to: SNOW_DEFAULT_COLORS.background }
-          : effect === "silk"
-            ? { from: SILK_DEFAULT_COLORS.silk, to: SILK_DEFAULT_COLORS.silk }
-            : effect === "flash"
-              ? { from: "#000000", to: "#000000" }
-              : source;
-
   return {
     type: "dynamic",
     effect,
-    from: colors.from,
-    to: colors.to,
-    angle: normalizeDynamicAngle(source.angle),
+    ...EFFECT_COLORS[effect],
+    angle: normalizeDynamicAngle(genericColorSettings(from).angle),
     speed: definition.speed.defaultValue,
     parameters: normalizeDynamicParameters(effect, definition.defaultParameters)
   };
@@ -610,8 +610,6 @@ function ShellContent(props: Props) {
   const { language, t, message, effect } = useI18n();
   const { state, onCloseDiff } = props;
   const reducedMotion = useReducedMotion();
-  const [query, setQuery] = useState("");
-  const [searchResultsOpen, setSearchResultsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(Boolean(props.openSetupOnLaunch));
   const [openFolder, setOpenFolder] = useState<BookmarkItem | null>(null);
   const [token, setToken] = useState(state.token ?? "");
@@ -621,9 +619,13 @@ function ShellContent(props: Props) {
   const [visibleToast, setVisibleToast] = useState(() => (state.toast && state.toast.expiresAt > Date.now() ? state.toast : undefined));
   const [dismissedDiffKey, setDismissedDiffKey] = useState<string>();
   const [showSyncNotice, setShowSyncNotice] = useState(false);
-  const [gridFit, setGridFit] = useState(() => fitGrid(state.settings.layout.columns, window.innerWidth));
+  const { width: viewport, touch } = useHomeViewport();
+  const { fontSize } = state.settings.foreground;
+  const { columns, bookmarkAlignment } = state.settings.layout;
+  const gridFit = useMemo(() => fitGrid(columns, viewport, state.bookmarks, fontSize), [columns, viewport, state.bookmarks, fontSize]);
+  const cellHeight = Math.max(touch ? 44 : 34, fontSize + 22);
+  const folderRowHeight = Math.max(touch ? 44 : 26, fontSize + 12);
   const gridRef = useRef<HTMLDivElement>(null);
-  const searchResultsRef = useRef<HTMLDivElement>(null);
   const syncToastRef = useRef<HTMLDivElement>(null);
   const notesAppRef = useRef<NotesAppHandle>(null);
   const settingsTriggerRef = useRef<HTMLButtonElement>(null);
@@ -631,22 +633,12 @@ function ShellContent(props: Props) {
   const tokenInputRef = useRef<HTMLInputElement>(null);
   const settingsDrawerRef = useRef<HTMLElement>(null);
   useSettingsViewport(settingsDrawerRef, settingsOpen);
-  const [contentBounds, setContentBounds] = useState<{ left: number; width: number }>();
+  const [contentBounds, setContentBounds] = useState<ContentFrame>();
   const bookmarkIndex = useMemo(() => createBookmarkIndex(state.bookmarks, language), [state.bookmarks, language]);
-  const deferredQuery = useDeferredValue(query);
-  const { results, truncated } = useMemo(() => searchBookmarkIndex(bookmarkIndex, deferredQuery), [bookmarkIndex, deferredQuery]);
   const readonly = state.target === "online";
   const empty = state.bookmarks.length === 0;
   const welcome = readonly && !state.tokenConfigured && state.sync.phase === "local-only" && empty;
   const searchPosition = bookmarkIndex.length ? state.settings.features.searchPosition : "hidden";
-  const showResults = searchPosition !== "hidden" && searchResultsOpen && Boolean(query.trim());
-  useEffect(() => {
-    if (bookmarkIndex.length) return;
-    setQuery("");
-    setSearchResultsOpen(false);
-  }, [bookmarkIndex.length]);
-  const searchText = state.settings.features.searchText;
-  const resultAlignment = searchText === "hidden" ? searchPosition : searchText;
   const folderTheme = useMemo(
     () => deriveFolderTheme(state.settings.background, state.settings.foreground.color),
     [state.settings.background, state.settings.foreground.color]
@@ -687,6 +679,14 @@ function ShellContent(props: Props) {
   const visibleDiff = state.diff && diffKey !== dismissedDiffKey ? state.diff : undefined;
   useModalIsolation(visibleDiff ? "diff" : settingsOpen ? "settings" : noteOpen ? "notes" : undefined);
   const busy = Boolean(props.busy);
+  const tokenChanged = !readonly && state.tokenConfigured && token !== state.token;
+  const remoteActionsDisabled = busy || !state.tokenConfigured || tokenChanged;
+  const saveToken = async () => {
+    const saved = await props.onSaveToken?.(token, rememberToken);
+    // Re-pasting the active token with quotes or whitespace does not change
+    // state.token, so its effect alone cannot restore the normalized value.
+    if (saved) setToken((current) => (current === token ? saved : current));
+  };
   const closeSettings = useCallback(() => {
     setSettingsOpen(false);
     const origin = connectOrigin.current;
@@ -696,7 +696,6 @@ function ShellContent(props: Props) {
       if (document.activeElement === document.body) (origin?.isConnected ? origin : settingsTriggerRef.current)?.focus({ preventScroll: true });
     });
   }, []);
-  const searchResultsTheme = useLocalPanelTheme(searchResultsRef, state.settings.background, state.settings.foreground.color, showResults);
   const syncToastTheme = useLocalPanelTheme(syncToastRef, state.settings.background, state.settings.foreground.color, hasNotification);
   useEffect(() => {
     if (props.openSetupOnLaunch) setSettingsOpen(true);
@@ -738,16 +737,6 @@ function ShellContent(props: Props) {
     setOpenFolder((current) => (current && state.bookmarks.includes(current) ? current : null));
   }, [state.bookmarks]);
 
-  useLayoutEffect(() => {
-    const fit = () => {
-      const next = fitGrid(state.settings.layout.columns, window.innerWidth);
-      setGridFit((current) => (current.columns === next.columns && current.columnWidth === next.columnWidth && current.gap === next.gap ? current : next));
-    };
-    fit();
-    window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
-  }, [state.settings.layout.columns]);
-
   useEffect(() => {
     setToken(state.token ?? "");
     setRememberToken(state.rememberToken ?? false);
@@ -764,6 +753,9 @@ function ShellContent(props: Props) {
   useEffect(() => {
     const notice = state.toast;
     if (notice && notice.expiresAt > Date.now()) setVisibleToast(notice);
+    return () => {
+      if (notice) setVisibleToast((current) => (current?.id === notice.id ? undefined : current));
+    };
   }, [state.toast]);
 
   useEffect(() => {
@@ -796,12 +788,10 @@ function ShellContent(props: Props) {
     const closeDetachedLists = (event: PointerEvent) => {
       const target = event.target;
       if (!(target instanceof Element)) return;
-      if (!target.closest(".search-shell, .search-results")) setSearchResultsOpen(false);
       if (!target.closest(".bookmark-cell-wrap.active, .settings-trigger, .settings-drawer, .drawer-backdrop")) setOpenFolder(null);
-      if (!target.closest(".status-dock") && !target.closest(".notes-window")) setNoteOpen(false);
     };
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
       if (visibleDiff && diffKey) {
         event.preventDefault();
         setDismissedDiffKey(diffKey);
@@ -812,10 +802,13 @@ function ShellContent(props: Props) {
         closeSettings();
         return;
       }
-      setSearchResultsOpen(false);
+      if (noteOpen) {
+        // The mounted dialog owns Escape; still allow dismissal during lazy loading.
+        if (!notesAppRef.current) setNoteOpen(false);
+        return;
+      }
+      if (gridRef.current?.contains(document.activeElement)) gridRef.current.querySelector<HTMLButtonElement>(".active > .bookmark-cell")?.focus();
       setOpenFolder(null);
-      setNoteOpen(false);
-      if (settingsOpen) closeSettings();
     };
     document.addEventListener("pointerdown", closeDetachedLists);
     document.addEventListener("keydown", closeOnEscape);
@@ -823,7 +816,7 @@ function ShellContent(props: Props) {
       document.removeEventListener("pointerdown", closeDetachedLists);
       document.removeEventListener("keydown", closeOnEscape);
     };
-  }, [closeSettings, settingsOpen, visibleDiff, diffKey, onCloseDiff]);
+  }, [closeSettings, settingsOpen, noteOpen, visibleDiff, diffKey, onCloseDiff]);
 
   useLayoutEffect(() => {
     const grid = gridRef.current;
@@ -840,7 +833,8 @@ function ShellContent(props: Props) {
       const left = Math.min(...rectangles.map((rect) => rect.left)) - stageRect.left;
       const right = Math.max(...rectangles.map((rect) => rect.right)) - stageRect.left;
       setContentBounds((current) => {
-        const next = { left, width: Math.max(120, right - left) };
+        // A lone short label shouldn't shrink the clock to the width of one word.
+        const next = gridFit.columns === 1 ? { left: 8, width: gridFit.width - 16 } : { left, width: right - left };
         return current && Math.abs(current.left - next.left) < 0.5 && Math.abs(current.width - next.width) < 0.5 ? current : next;
       });
     };
@@ -853,7 +847,7 @@ function ShellContent(props: Props) {
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [gridFit, searchResultsOpen, state.bookmarks, state.settings.foreground.fontSize, state.settings.layout.columns, state.settings.layout.rows]);
+  }, [gridFit, bookmarkAlignment, language, state.settings.features.bookmarkDetails, state.settings.layout.rows]);
 
   const open = (item: BookmarkItem) => {
     if (item.url !== undefined && canOpenBookmark(item.url)) props.onOpenBookmark(item.url);
@@ -877,15 +871,8 @@ function ShellContent(props: Props) {
   };
   const setTexture = (texture: SyncedSettings["texture"]) => updateSettings({ ...state.settings, texture });
 
-  const gridWidth = gridFit.columns * gridFit.columnWidth + (gridFit.columns - 1) * gridFit.gap;
   const modeColorSettings = genericColorSettings(state.settings.background);
   const contentFrameStyle = contentBounds ? { width: contentBounds.width, marginLeft: contentBounds.left } : undefined;
-  const searchResultStyle = contentBounds
-    ? {
-        width: contentBounds.width / 2,
-        marginLeft: contentBounds.left + (resultAlignment === "center" ? contentBounds.width / 4 : resultAlignment === "right" ? contentBounds.width / 2 : 0)
-      }
-    : undefined;
 
   return (
     <main
@@ -901,7 +888,9 @@ function ShellContent(props: Props) {
           "--theme-color": state.settings.features.themeColor,
           "--grid-columns": gridFit.columns,
           "--grid-rows": state.settings.layout.rows,
-          "--grid-width": `${gridWidth}px`,
+          "--grid-width": `${gridFit.width}px`,
+          "--cell-height": `${cellHeight}px`,
+          "--folder-row-height": `${folderRowHeight}px`,
           "--grid-column-width": `${gridFit.columnWidth}px`,
           "--grid-column-gap": `${gridFit.gap}px`,
           "--folder-surface": folderTheme.surface,
@@ -928,6 +917,7 @@ function ShellContent(props: Props) {
             ) : activeBackground.effect === "silk" ? (
               <SilkFlow
                 from={activeBackground.from}
+                to={activeBackground.to}
                 speed={activeBackground.speed}
                 parameters={activeBackground.parameters}
                 rememberPoster={readonly ? !state.token || Boolean(state.rememberToken) : undefined}
@@ -938,7 +928,7 @@ function ShellContent(props: Props) {
           </Suspense>
         </ErrorBoundary>
       )}
-      <div className="scanlines" />
+      <div className="scanlines" aria-hidden="true" />
       <div
         className="texture-overlay"
         data-texture={state.settings.texture.type}
@@ -978,6 +968,7 @@ function ShellContent(props: Props) {
           <Suspense fallback={null}>
             <NotesApp
               ref={notesAppRef}
+              onClose={() => setNoteOpen(false)}
               initialNotes={state.notes}
               onSave={props.onSaveNotes}
               onDraft={props.onDraftNotes}
@@ -996,93 +987,38 @@ function ShellContent(props: Props) {
         )}
 
         {searchPosition !== "hidden" && (
-          <div className={`search-shell search-${searchPosition}`} style={contentFrameStyle}>
-            <label className={`search-box search-text-${state.settings.features.searchText}`}>
-              {state.settings.features.searchIcon && (
-                <span className="search-prefix">
-                  <Search size={20} strokeWidth={1.8} />
-                </span>
-              )}
-              <input
-                value={query}
-                onFocus={() => {
-                  if (query) setSearchResultsOpen(true);
-                }}
-                onChange={(event) => {
-                  setQuery(event.target.value);
-                  setSearchResultsOpen(Boolean(event.target.value));
-                  setOpenFolder(null);
-                }}
-                placeholder={state.settings.features.searchText === "hidden" ? "" : t("SEARCH BOOKMARKS", "搜索书签")}
-                aria-label={t("Search bookmarks", "搜索书签")}
-                autoComplete="off"
-              />
-              {query && (
-                <button
-                  onClick={() => {
-                    setQuery("");
-                    setSearchResultsOpen(false);
-                  }}
-                  aria-label={t("Clear search", "清空搜索")}
-                >
-                  ×
-                </button>
-              )}
-            </label>
-          </div>
+          <BookmarkSearch
+            index={bookmarkIndex}
+            settings={state.settings}
+            viewport={viewport}
+            gridWidth={gridFit.width}
+            bounds={contentBounds}
+            blocked={settingsOpen || noteOpen || Boolean(visibleDiff)}
+            onStart={() => setOpenFolder(null)}
+            onOpen={open}
+          />
         )}
 
         {welcome && (
-          <button
-            className="connect-bookmarks"
-            aria-haspopup="dialog"
-            title={syncHeading}
-            onClick={(event) => {
-              connectOrigin.current = event.currentTarget;
-              setSettingsOpen(true);
-            }}
-          >
-            {t("Connect bookmarks", "连接书签")}
-            <ArrowRight size={14} aria-hidden="true" />
-          </button>
+          <div className="connect-intro">
+            <button
+              className="connect-bookmarks"
+              aria-haspopup="dialog"
+              title={syncHeading}
+              onClick={(event) => {
+                connectOrigin.current = event.currentTarget;
+                setSettingsOpen(true);
+              }}
+            >
+              {t("Connect bookmarks", "连接书签")}
+              <ArrowRight size={16} aria-hidden="true" />
+            </button>
+            <span>{t("Read your bookmarks from GitHub Gist", "从 GitHub Gist 读取你的书签")}</span>
+          </div>
         )}
         {empty && !welcome && readonly && state.sync.phase !== "synced" && <div className="empty">{syncHeading}</div>}
 
-        {showResults ? (
-          <div
-            ref={searchResultsRef}
-            className={`search-results search-text-${resultAlignment}`}
-            aria-busy={query !== deferredQuery}
-            style={{ ...searchResultStyle, ...localThemeVariables(searchResultsTheme) }}
-          >
-            {results.length ? (
-              <>
-                {results.map((result, index) => {
-                  const title = getBookmarkTitle(result.item, language);
-                  return (
-                    <button
-                      key={`${result.path}-${result.item.title}-${index}`}
-                      className="search-row"
-                      title={`${result.path} / ${title}`}
-                      aria-label={`${title} — ${result.path}`}
-                      disabled={!canOpenBookmark(result.item.url)}
-                      onClick={() => open(result.item)}
-                    >
-                      <span>{title}</span>
-                    </button>
-                  );
-                })}
-              </>
-            ) : (
-              <div className="empty">{t("NO RESULTS", "没有匹配的书签")}</div>
-            )}
-            {truncated && (
-              <div className="empty" role="status">
-                {t("FIRST 80 MATCHES — REFINE YOUR SEARCH", "仅显示前 80 条结果，请缩小搜索范围")}
-              </div>
-            )}
-          </div>
-        ) : !empty ? (
+        {!empty ? (
           <VirtualItems
             className="bookmark-table"
             hostRef={gridRef}
@@ -1092,7 +1028,7 @@ function ShellContent(props: Props) {
             columnWidth={gridFit.columnWidth}
             columnGap={gridFit.gap}
             minimumRows={state.settings.layout.rows}
-            rowHeight={Math.max(34, state.settings.foreground.fontSize + 22) + 1}
+            rowHeight={cellHeight + 1}
             renderItem={(item, index) => {
               const folder = item.children !== undefined;
               const active = openFolder === item;
@@ -1100,8 +1036,19 @@ function ShellContent(props: Props) {
                 <div className={`bookmark-cell-wrap ${active ? "active" : ""}`} key={`${item.title}-${index}`}>
                   <button
                     className="bookmark-cell"
+                    data-item-index={index}
+                    title={getBookmarkTitle(item, language)}
                     disabled={!folder && item.url !== undefined && !canOpenBookmark(item.url)}
                     aria-expanded={folder ? active : undefined}
+                    onFocus={() => {
+                      if (!active) setOpenFolder(null);
+                    }}
+                    onKeyDown={(event) => {
+                      if (active && event.key === "ArrowDown") {
+                        event.preventDefault();
+                        event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(".folder-row:not(:disabled)")?.focus();
+                      }
+                    }}
                     onClick={() => (folder ? setOpenFolder(active ? null : item) : open(item))}
                   >
                     <span className="cell-content">
@@ -1114,6 +1061,7 @@ function ShellContent(props: Props) {
                   {folder && active && (
                     <FolderPopover
                       nodes={item.children ?? []}
+                      rowHeight={folderRowHeight}
                       onOpen={open}
                       background={state.settings.background}
                       foreground={state.settings.foreground.color}
@@ -1159,7 +1107,7 @@ function ShellContent(props: Props) {
           >
             <header className="drawer-header">
               <span id="settings-title" className="brand-lockup">
-                <img src="./firstlight-mark.png" alt="" />
+                <img src="./firstlight-mark.png" width="22" height="22" alt="" />
                 FIRSTLIGHT
               </span>
               <button type="button" className="drawer-close icon-button" aria-label={t("Close settings", "关闭设置")} onClick={closeSettings}>
@@ -1233,10 +1181,10 @@ function ShellContent(props: Props) {
 
               <section className="settings-section">
                 <div className="section-title">
-                  <span>{t("BACKGROUND", "背景")}</span>
+                  <span>{t("APPEARANCE", "外观")}</span>
                 </div>
                 <div className="setting-line">
-                  <label>{t("Mode", "模式")}</label>
+                  <label>{t("Background", "背景")}</label>
                   <div className="segmented" role="group" aria-label={t("Background mode", "背景模式")}>
                     <button
                       aria-pressed={state.settings.background.type === "solid"}
@@ -1284,6 +1232,7 @@ function ShellContent(props: Props) {
                     const effectDefinition = getDynamicEffectDefinition(dynamicBackground.effect);
                     const parameters = normalizeDynamicParameters(dynamicBackground.effect, dynamicBackground.parameters);
                     const speedLabel = effect(effectDefinition.speed.label ?? "动画速度");
+                    const orientation = dynamicBackground.effect === "galaxy" ? Math.round(galaxyAngle(parameters.rotationX, parameters.rotationY)) : undefined;
                     return (
                       <div>
                         <div className="setting-line">
@@ -1293,18 +1242,16 @@ function ShellContent(props: Props) {
                             onChange={(effect) => setBackground(baselineDynamicBackground(dynamicBackground, effect, state.settings.dynamicEffectProfiles))}
                           />
                         </div>
-                        {dynamicBackground.effect === "snow" || dynamicBackground.effect === "silk" ? (
+                        {dynamicBackground.effect === "snow" ? (
                           <div className="setting-line">
                             <label className="parameter-copy">
-                              <span>{effect(dynamicBackground.effect === "snow" ? "雪花颜色" : "流光颜色")}</span>
-                              <small>{effect(dynamicBackground.effect === "snow" ? "控制所有雪花使用的颜色" : "控制整片丝绸流光使用的主色")}</small>
+                              <span>{effect("雪花颜色")}</span>
+                              <small>{effect("控制所有雪花使用的颜色")}</small>
                             </label>
                             <ColorInput
-                              label={effect(dynamicBackground.effect === "snow" ? "雪花颜色" : "流光颜色")}
+                              label={effect("雪花颜色")}
                               value={dynamicBackground.from}
-                              onChange={(from) =>
-                                setBackground({ ...dynamicBackground, from, to: dynamicBackground.effect === "silk" ? from : dynamicBackground.to })
-                              }
+                              onChange={(from) => setBackground({ ...dynamicBackground, from })}
                             />
                           </div>
                         ) : (
@@ -1366,7 +1313,27 @@ function ShellContent(props: Props) {
                             onChange={(event) => setBackground({ ...dynamicBackground, speed: Number(event.target.value) })}
                           />
                         </div>
-                        <DynamicEffectParameterRows
+                        {orientation !== undefined && (
+                          <div className="setting-line angle-line">
+                            <label htmlFor="galaxy-angle">
+                              {effect("星空旋转角度")} <b>{orientation}°</b>
+                            </label>
+                            <input
+                              id="galaxy-angle"
+                              type="range"
+                              min="0"
+                              max="360"
+                              value={orientation}
+                              aria-label={effect("星空旋转角度")}
+                              aria-valuetext={`${orientation}°`}
+                              onChange={(event) =>
+                                setBackground({ ...dynamicBackground, parameters: { ...parameters, ...galaxyDirection(event.target.valueAsNumber) } })
+                              }
+                            />
+                          </div>
+                        )}
+                        <EffectControls
+                          key={dynamicBackground.effect}
                           definitions={effectDefinition.parameters}
                           values={parameters}
                           onChange={(nextParameters) => setBackground({ ...dynamicBackground, parameters: nextParameters })}
@@ -1470,12 +1437,7 @@ function ShellContent(props: Props) {
                     </>
                   );
                 })()}
-              </section>
-
-              <section className="settings-section">
-                <div className="section-title">
-                  <span>{t("FOREGROUND", "前景")}</span>
-                </div>
+                <h3 className="setting-subhead">{t("Text and theme", "文字与主题")}</h3>
                 <div className="setting-line">
                   <label>{t("Theme", "主题")}</label>
                   <div className="segmented" role="group" aria-label={t("Interface theme", "界面主题")}>
@@ -1527,6 +1489,11 @@ function ShellContent(props: Props) {
                     }
                   />
                 </div>
+              </section>
+              <section className="settings-section">
+                <div className="section-title">
+                  <span>{t("LAYOUT", "布局")}</span>
+                </div>
                 <div className="setting-line">
                   <label>{t("Clock", "时钟")}</label>
                   <ClockPicker
@@ -1543,15 +1510,12 @@ function ShellContent(props: Props) {
                     onChange={(clockSeconds) => updateSettings({ ...state.settings, features: { ...state.settings.features, clockSeconds } })}
                   />
                 </div>
-              </section>
-
-              <section className="settings-section">
-                <div className="section-title">
-                  <span>{t("HOME GRID", "主页布局")}</span>
-                  <i>
+                <h3 className="setting-subhead">
+                  {t("Bookmarks grid", "书签网格")}
+                  <span>
                     {state.settings.layout.rows} × {state.settings.layout.columns}
-                  </i>
-                </div>
+                  </span>
+                </h3>
                 <div className="setting-line">
                   <label>{t("Rows", "行数")}</label>
                   <OptionPicker
@@ -1613,18 +1577,13 @@ function ShellContent(props: Props) {
                     </button>
                   </div>
                 </div>
+                <h3 className="setting-subhead">{t("Search", "搜索")}</h3>
                 <div className="setting-line">
-                  <label>{t("Search", "搜索框")}</label>
+                  <label>{t("Search field", "搜索框")}</label>
                   <ClockPicker
                     label={t("Search position", "搜索框位置")}
                     value={state.settings.features.searchPosition}
-                    onChange={(searchPosition) => {
-                      if (searchPosition === "hidden") {
-                        setQuery("");
-                        setSearchResultsOpen(false);
-                      }
-                      updateSettings({ ...state.settings, features: { ...state.settings.features, searchPosition } });
-                    }}
+                    onChange={(searchPosition) => updateSettings({ ...state.settings, features: { ...state.settings.features, searchPosition } })}
                   />
                 </div>
                 <div className="setting-line">
@@ -1651,6 +1610,14 @@ function ShellContent(props: Props) {
                     {syncHeading}
                   </i>
                 </div>
+                {readonly && !state.tokenConfigured && (
+                  <p className="connection-guide">
+                    {t("Sync once in the extension, then paste the same GitHub token here. ", "先在扩展中完成同步，再在这里粘贴同一个 GitHub 令牌。")}
+                    <a href={`./help.html?lang=${language}#connect-${language}`} target="_blank" rel="noopener noreferrer">
+                      {t("How to get a token ↗", "如何获取令牌 ↗")}
+                    </a>
+                  </p>
+                )}
                 <div className="token-settings">
                   <div className="token-row">
                     <input
@@ -1665,7 +1632,7 @@ function ShellContent(props: Props) {
                       autoCorrect="off"
                       spellCheck={false}
                     />
-                    <button disabled={busy || (!token.trim() && !state.token)} onClick={() => props.onSaveToken?.(token, rememberToken)}>
+                    <button disabled={busy || (!token.trim() && !state.token)} onClick={() => void saveToken()}>
                       {state.token && !token.trim() ? t("CLEAR", "清除") : t("SAVE", "保存")}
                     </button>
                   </div>
@@ -1703,13 +1670,21 @@ function ShellContent(props: Props) {
                     </button>
                   </div>
                 )}
+                {tokenChanged && (
+                  <p className="settings-help" role="status">
+                    {t("Save before comparing or uploading.", "对比或上传前，请先保存新令牌。")}{" "}
+                    <button type="button" className="restore-token" disabled={busy} onClick={() => setToken(state.token ?? "")}>
+                      {t("Use saved token", "恢复已保存的令牌")}
+                    </button>
+                  </p>
+                )}
                 {!readonly && (
                   <div className="compact-actions sync-actions">
-                    <button disabled={busy || !state.tokenConfigured} onClick={props.onUpload}>
-                      {t("UPLOAD", "上传")}
+                    <button disabled={remoteActionsDisabled} onClick={props.onUpload}>
+                      {t("Overwrite remote", "上传并覆盖远端")}
                     </button>
                     <button
-                      disabled={busy || !state.tokenConfigured}
+                      disabled={remoteActionsDisabled}
                       onMouseEnter={preloadDiffView}
                       onFocus={preloadDiffView}
                       onPointerDown={preloadDiffView}

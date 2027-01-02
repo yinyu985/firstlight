@@ -93,7 +93,8 @@ const float GLOW_AMOUNT = 0.005;
 const float NOISE_INTENSITY = 0.5;
 
 void main() {
-  vec2 uv = (vUv * 2.0 - 1.0) * vec2(uResolution.x / uResolution.y, 1.0);
+  float aspect = max(uResolution.x / uResolution.y, 0.35);
+  vec2 uv = (vUv * 2.0 - 1.0) * vec2(aspect, 1.0);
   uv = vec2(
     uPillarRotCos * uv.x - uPillarRotSin * uv.y,
     uPillarRotSin * uv.x + uPillarRotCos * uv.y
@@ -135,8 +136,8 @@ void main() {
     fieldDistance = max(fieldDistance, pillarBounds) + blend * blend * 0.0625 / smoothing;
     fieldDistance = abs(fieldDistance) * 0.15 + 0.01;
 
-    float gradient = clamp((15.0 - point.y) / 30.0, 0.0, 1.0);
-    color += mix(uBottomColor, uTopColor, gradient) / fieldDistance;
+    float gradient = 1.0 - smoothstep(-9.0, 9.0, point.y);
+    color += mix(uTopColor, uBottomColor, gradient) / fieldDistance;
     distanceTravelled += fieldDistance * STEP_MULT;
     if (distanceTravelled > 50.0) break;
   }
@@ -145,6 +146,14 @@ void main() {
   vec3 glow = max(color * GLOW_AMOUNT / normalizedWidth, vec3(0.0));
   vec3 glowDecay = exp(-2.0 * min(glow, vec3(20.0)));
   color = (vec3(1.0) - glowDecay) / (vec3(1.0) + glowDecay);
+
+  // Confine light perpendicular to the tilted shaft. Its glow extends past
+  // the screen ends; keep the edges soft even with a wide pillar on a phone.
+  float radius = min(0.105 * uPillarWidth, aspect * (0.27 + 0.02 * uPillarWidth));
+  float r = uv.x / radius;
+  float core = exp(-1.5 * r * r);
+  float halo = exp(-0.43 * r * r);
+  color *= (0.66 * core + 0.34 * halo) * (0.82 + 0.12 * cos(uv.y * 3.7 - uTime));
   color -= fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) / 15.0 * NOISE_INTENSITY;
   gl_FragColor = vec4(color, 1.0);
 }
@@ -162,7 +171,7 @@ function numericValue(value: unknown, fallback: number): number {
 export function resolveLightPillarSettings(parameters: LightPillarParameters = {}): LightPillarSettings {
   return {
     rotation: clampValue(numericValue(parameters.rotation, 0), -180, 180),
-    pillarWidth: clampValue(numericValue(parameters.pillarWidth, 8), 0.5, 12),
+    pillarWidth: clampValue(numericValue(parameters.pillarWidth, 3.5), 0.5, 12),
     pillarHeight: clampValue(numericValue(parameters.pillarHeight, 0.4), 0.1, 2)
   };
 }

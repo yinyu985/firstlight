@@ -130,6 +130,8 @@ test("Flash applies live parameters without recreating WebGL programs", async ({
   await expect.poll(programs).toBeGreaterThan(0);
   const before = await programs();
   await page.getByRole("button", { name: "Open settings" }).click();
+  await expect(page.getByRole("slider", { name: "Color resolution" })).not.toBeVisible();
+  await page.getByText("More effect settings").click();
   await expect(page.getByRole("slider", { name: "Color resolution" })).toHaveValue("1440");
   const slider = page.getByRole("slider", { name: "Swirl strength" });
   await expect(slider).toHaveCount(1);

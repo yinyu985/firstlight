@@ -67,6 +67,25 @@ it("blocks edits while cached startup settings are waiting for the real Notes", 
   expect(props.state.notes).toEqual(notes("Saved"));
 });
 
+it("queues dismissal even when the comparison broadcast arrives before the response", async () => {
+  const server = backend();
+  mounted = await mountUi(<ExtensionApp />);
+  let finish!: (response: ExtensionResponse) => void;
+  server.send.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+  );
+  await act(async () => props.onCompareRemote!());
+  expect(props.busy).toBe(true);
+  await act(async () => {
+    props.onCloseDiff!("reviewed-diff");
+    finish({ ok: true, state: server.getState() });
+  });
+  expect(server.send.mock.calls.map(([request]) => request.type)).toEqual(["GET_STATE", "COMPARE_REMOTE", "CLEAR_DIFF"]);
+});
+
 it("persists pending settings before attempting a remote restore, including when restore fails", async () => {
   vi.useFakeTimers();
   const server = backend();

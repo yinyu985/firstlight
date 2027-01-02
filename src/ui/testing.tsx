@@ -2,7 +2,7 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { vi } from "vitest";
 
-export async function mountUi(element: ReactNode) {
+export async function mountUi(element: ReactNode, { mobile = false } = {}) {
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -10,7 +10,7 @@ export async function mountUi(element: ReactNode) {
       disconnect() {}
     }
   );
-  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: mobile && query.includes("max-width: 600px"), addEventListener() {}, removeEventListener() {} }));
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);

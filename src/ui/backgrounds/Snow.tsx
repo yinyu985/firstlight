@@ -55,16 +55,15 @@ interface Renderer {
     color: WebGLUniformLocation | null;
     density: WebGLUniformLocation | null;
     depthFade: WebGLUniformLocation | null;
-    direction: WebGLUniformLocation | null;
     farPlane: WebGLUniformLocation | null;
     flakeSize: WebGLUniformLocation | null;
     gamma: WebGLUniformLocation | null;
     minFlakeSize: WebGLUniformLocation | null;
     pixelResolution: WebGLUniformLocation | null;
+    progress: WebGLUniformLocation | null;
     resolution: WebGLUniformLocation | null;
-    speed: WebGLUniformLocation | null;
-    time: WebGLUniformLocation | null;
     variant: WebGLUniformLocation | null;
+    windOffset: WebGLUniformLocation | null;
   };
 }
 
@@ -80,12 +79,12 @@ const FRAGMENT_SHADER = `#version 300 es
 precision highp float;
 precision highp int;
 
-uniform float uTime;
+uniform float uProgress;
+uniform vec2 uWindOffset;
 uniform vec2 uResolution;
 uniform float uFlakeSize;
 uniform float uMinFlakeSize;
 uniform float uPixelResolution;
-uniform float uSpeed;
 uniform float uDepthFade;
 uniform float uFarPlane;
 uniform vec3 uColor;
@@ -93,7 +92,6 @@ uniform float uBrightness;
 uniform float uGamma;
 uniform float uDensity;
 uniform float uVariant;
-uniform float uDirection;
 out vec4 outColor;
 
 #define PI_OVER_6 0.5235988
@@ -115,9 +113,9 @@ vec3 hash3(uint n) {
   return vec3(hashed) * F0;
 }
 
-float snowflakeDist(vec2 point) {
+float snowflakeDist(vec2 point, float rotation) {
   float radius = length(point);
-  float angle = atan(point.y, point.x);
+  float angle = atan(point.y, point.x) + rotation;
   angle = abs(mod(angle + PI_OVER_6, PI_OVER_3) - PI_OVER_6);
   vec2 wedge = radius * vec2(cos(angle), sin(angle));
   float mainBranch = max(abs(wedge.y), max(-wedge.x, wedge.x - 1.0));
@@ -139,10 +137,10 @@ void main() {
   vec3 ray = normalize(vec3((fragmentCoordinate - resolution * 0.5) * inverseResolutionX, 1.0));
   ray = ray.x * camI + ray.y * camJ + ray.z * camK;
 
-  float timeSpeed = uTime * uSpeed;
-  float windX = cos(uDirection) * 0.4;
-  float windY = sin(uDirection) * 0.4;
-  vec3 cameraPosition = (windX * camI + windY * camJ + 0.1 * camK) * timeSpeed;
+  // Both clocks are integrated on the CPU: speed and direction changes only alter
+  // future motion, so already travelled cells never rewind or jump.
+  vec3 windDrift = uWindOffset.x * camI + uWindOffset.y * camJ;
+  vec3 cameraPosition = windDrift + 0.1 * uProgress * camK;
   vec3 position = cameraPosition;
 
   vec3 absoluteRay = max(abs(ray), vec3(0.001));
@@ -155,7 +153,6 @@ void main() {
   float inverseRayDotCamera = 1.0 / rayDotCamera;
   float inverseDepthFade = 1.0 / uDepthFade;
   float halfInverseResolutionX = 0.5 * inverseResolutionX;
-  vec3 timeAnimation = timeSpeed * 0.1 * vec3(7.0, 8.0, 5.0);
 
   float distanceTravelled = 0.0;
   for (int index = 0; index < 128; index++) {
@@ -167,10 +164,14 @@ void main() {
 
     if (cellHash < uDensity) {
       vec3 hashedPosition = hash3(cellCoordinate);
+      // Per-flake speed difference and wind bias. The phase only feeds the cosine,
+      // so each flake stays inside the 0.1..0.9 window of its own DDA cell.
+      vec3 flakePhase = uProgress * 0.1 * vec3(7.0, 8.0, 5.0) * mix(0.9, 1.1, hashedPosition.y)
+        + windDrift * mix(-0.12, 0.24, hashedPosition.z);
       vec3 sineArgumentOne = flooredPosition.yzx * 0.073;
       vec3 sineArgumentTwo = flooredPosition.zxy * 0.27;
       vec3 flakePosition = 0.5 - 0.5 * cos(
-        4.0 * sin(sineArgumentOne) + 4.0 * sin(sineArgumentTwo) + 2.0 * hashedPosition + timeAnimation
+        4.0 * sin(sineArgumentOne) + 4.0 * sin(sineArgumentTwo) + 2.0 * hashedPosition + flakePhase
       );
       flakePosition = flakePosition * 0.8 + 0.1 + flooredPosition;
 
@@ -189,8 +190,17 @@ void main() {
         } else if (uVariant < 1.5) {
           distanceToFlake = length(testUv);
         } else {
-          float inverseFlakeSize = 1.0 / flakeSize;
-          distanceToFlake = snowflakeDist(vec2(testX, testY) * inverseFlakeSize) * flakeSize;
+          // Fade the turned silhouette into the original at pixel scale. Blend
+          // distances, not the accumulated angle: aging flakes mustn't spin faster.
+          vec2 relative = vec2(testX, testY) / flakeSize;
+          float spinSeed = fract(cellHash * 53.13 + hashedPosition.y * 17.71);
+          float nearFlake = smoothstep(3.0, 8.0, uFlakeSize / max(depth * halfInverseResolutionX, 0.00001));
+          float shape = snowflakeDist(relative, 0.0);
+          if (nearFlake > 0.0 && spinSeed >= 0.7) {
+            float rate = mix(0.08, 0.3, fract(spinSeed * 5.0));
+            shape = mix(shape, snowflakeDist(relative, rate * uProgress), nearFlake);
+          }
+          distanceToFlake = shape * flakeSize;
         }
 
         if (distanceToFlake < flakeSize) {
@@ -198,7 +208,9 @@ void main() {
           float intensity = exp2(-(distanceTravelled + toIntersection) * inverseDepthFade)
             * min(1.0, flakeSizeRatio * flakeSizeRatio)
             * uBrightness;
-          outColor = vec4(uColor * pow(vec3(intensity), vec3(uGamma)), 1.0);
+          // Cap brightness before tinting: clipping RGB separately turns near flakes white.
+          float shade = pow(min(intensity, 1.0), uGamma);
+          outColor = vec4(uColor * shade, 1.0);
           return;
         }
       }
@@ -230,6 +242,10 @@ function variantValue(value: unknown): SnowVariant {
 function variantUniform(value: SnowVariant): number {
   return value === "round" ? 1 : value === "snowflake" ? 2 : 0;
 }
+
+// Lateral camera drift per unit speed, matching the upstream shader's wind scale.
+// Integrated on the CPU so direction changes only affect future motion.
+const WIND_STRENGTH = 0.4;
 
 export function resolveSnowSettings(speed = 1.35, parameters: SnowParameters = {}): SnowSettings {
   return {
@@ -326,16 +342,15 @@ function createRenderer(canvas: HTMLCanvasElement): Renderer | null {
       color: gl.getUniformLocation(program, "uColor"),
       density: gl.getUniformLocation(program, "uDensity"),
       depthFade: gl.getUniformLocation(program, "uDepthFade"),
-      direction: gl.getUniformLocation(program, "uDirection"),
       farPlane: gl.getUniformLocation(program, "uFarPlane"),
       flakeSize: gl.getUniformLocation(program, "uFlakeSize"),
       gamma: gl.getUniformLocation(program, "uGamma"),
       minFlakeSize: gl.getUniformLocation(program, "uMinFlakeSize"),
       pixelResolution: gl.getUniformLocation(program, "uPixelResolution"),
+      progress: gl.getUniformLocation(program, "uProgress"),
       resolution: gl.getUniformLocation(program, "uResolution"),
-      speed: gl.getUniformLocation(program, "uSpeed"),
-      time: gl.getUniformLocation(program, "uTime"),
-      variant: gl.getUniformLocation(program, "uVariant")
+      variant: gl.getUniformLocation(program, "uVariant"),
+      windOffset: gl.getUniformLocation(program, "uWindOffset")
     }
   };
 }
@@ -363,7 +378,9 @@ export function Snow({ className = "dynamic-background", from = "#ffffff", speed
     if (!canvas) return;
     let renderer = createRenderer(canvas);
     let animationFrame: number | null = null;
-    let elapsed = 0;
+    let progress = 0;
+    let windOffsetX = 0;
+    let windOffsetY = 0;
     let lastFrame: number | null = null;
     let disposed = false;
     const canDraw = createFrameGate();
@@ -400,18 +417,22 @@ export function Snow({ className = "dynamic-background", from = "#ffffff", speed
       }
       const delta = lastFrame === null ? 0 : Math.min((timestamp - lastFrame) / 1000, 0.05);
       lastFrame = timestamp;
-      elapsed += delta;
       const settings = runtimeRef.current;
+      const scaledDelta = delta * settings.speed;
+      const windRadians = (settings.direction * Math.PI) / 180;
+      progress += scaledDelta;
+      windOffsetX += Math.cos(windRadians) * WIND_STRENGTH * scaledDelta;
+      windOffsetY += Math.sin(windRadians) * WIND_STRENGTH * scaledDelta;
       const { gl, program, uniforms, vao } = renderer;
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.useProgram(program);
       gl.bindVertexArray(vao);
-      gl.uniform1f(uniforms.time, elapsed);
+      gl.uniform1f(uniforms.progress, progress);
+      gl.uniform2f(uniforms.windOffset, windOffsetX, windOffsetY);
       gl.uniform2f(uniforms.resolution, canvas.width, canvas.height);
       gl.uniform1f(uniforms.flakeSize, settings.flakeSize);
       gl.uniform1f(uniforms.minFlakeSize, settings.minFlakeSize);
       gl.uniform1f(uniforms.pixelResolution, settings.pixelResolution);
-      gl.uniform1f(uniforms.speed, settings.speed);
       gl.uniform1f(uniforms.depthFade, settings.depthFade);
       gl.uniform1f(uniforms.farPlane, settings.farPlane);
       gl.uniform3f(uniforms.color, settings.color[0], settings.color[1], settings.color[2]);
@@ -419,7 +440,6 @@ export function Snow({ className = "dynamic-background", from = "#ffffff", speed
       gl.uniform1f(uniforms.gamma, settings.gamma);
       gl.uniform1f(uniforms.density, settings.density);
       gl.uniform1f(uniforms.variant, variantUniform(settings.variant));
-      gl.uniform1f(uniforms.direction, (settings.direction * Math.PI) / 180);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       schedule();
     };

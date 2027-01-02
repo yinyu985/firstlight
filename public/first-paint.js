@@ -14,9 +14,16 @@
     const raw = globalThis.sessionStorage.getItem(key) ?? globalThis.localStorage.getItem(key);
     if (!raw || raw.length > 128000) return;
     const { image, signature } = JSON.parse(raw);
-    if (typeof signature !== "string" || typeof image !== "string" || !/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+={0,2}$/.test(image)) return;
+    if (
+      typeof signature !== "string" ||
+      !signature.startsWith("satin2:") ||
+      typeof image !== "string" ||
+      !/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+={0,2}$/.test(image)
+    )
+      return;
     root.style.backgroundImage = `url("${image}")`;
-    root.style.backgroundSize = "100% 100%";
+    root.style.backgroundSize = "cover";
+    root.style.backgroundPosition = "center";
     root.dataset.silkPoster = signature;
   } catch {
     // Blocked storage or a corrupt preview must never block the homepage.

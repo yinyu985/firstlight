@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import { getDynamicEffectDefinition } from "../shared/dynamicEffects";
-import { dynamicTimeScale, hexToOklab, resolveCellWallThickness, resolveSmokeSettings } from "./DynamicBackground";
+import { galaxyAngle, galaxyDirection, getDynamicEffectDefinition } from "../shared/dynamicEffects";
+import { dynamicTimeScale, hexToOklab, resolveCellWallThickness } from "./DynamicBackground";
 import { dotGridInertiaStep, dotGridProximityMix, dotGridReturnProgress, dotGridShockImpulse, resolveDotGridSettings } from "./backgrounds/DotGrid";
 import { resolveGalaxySettings } from "./backgrounds/Galaxy";
 import { lightPillarColor, resolveLightPillarSettings } from "./backgrounds/LightPillar";
@@ -21,9 +21,21 @@ it("preserves contrast and channel order when converting shader colors", () => {
   expect(silkFlowColor("#48b676")).toEqual([72 / 255, 182 / 255, 118 / 255]);
 });
 
+it("normalizes saved galaxy vectors without changing the snapshot or collapsing the starfield", () => {
+  for (const degrees of [0, 1, 45, 90, 180, 270, 359, 360]) {
+    const { rotationX, rotationY } = galaxyDirection(degrees);
+    expect(galaxyAngle(rotationX, rotationY)).toBeCloseTo(degrees);
+  }
+  const saved = { rotationX: 0.2, rotationY: -0.2 };
+  const { rotationX, rotationY } = resolveGalaxySettings(saved);
+  expect(Math.hypot(rotationX, rotationY)).toBeCloseTo(1);
+  expect(galaxyAngle(rotationX, rotationY)).toBeCloseTo(315);
+  expect(saved).toEqual({ rotationX: 0.2, rotationY: -0.2 });
+  expect(resolveGalaxySettings({ rotationX: 0, rotationY: 0 })).toMatchObject({ rotationX: 1, rotationY: 0 });
+});
+
 it("keeps renderer defaults in sync with the settings shown to users", () => {
   const renderers = {
-    smoke: resolveSmokeSettings(undefined),
     cells: { wallThickness: resolveCellWallThickness(undefined) },
     silk: resolveSilkFlowSettings(),
     flash: resolveFlashSettings(),
@@ -42,7 +54,6 @@ it("keeps renderer defaults in sync with the settings shown to users", () => {
 
 it("bounds direct renderer inputs and maps the Flash speed to color updates", () => {
   expect(resolveCellWallThickness({ wallThickness: 0.1 })).toBe(0.3);
-  expect(resolveSmokeSettings({ smokeCount: 9.4 })).toMatchObject({ smokeCount: 6 });
   expect(resolveLightPillarSettings({ rotation: 500 })).toMatchObject({ rotation: 180 });
   expect(resolveGalaxySettings({ hueShift: 900 })).toMatchObject({ hueShift: 360 });
   expect(resolveSnowSettings(99, { direction: -20 })).toMatchObject({ speed: 5, direction: 0 });

@@ -144,7 +144,7 @@ export type TextureCssVariables = {
   "--texture-size": string;
 };
 
-/** Values consumed by src/ui/textures.css, mirroring Bonjourr's overlay variables. */
+/** Values consumed by src/ui/textures.css. */
 export function textureCssVariables(texture: TextureSettings): TextureCssVariables {
   const color = texture.color;
   return {

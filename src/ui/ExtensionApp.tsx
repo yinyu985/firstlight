@@ -348,7 +348,9 @@ export function ExtensionApp() {
       onOpenBookmark={openBookmark}
       onSaveSettings={saveSettings}
       onImportBookmarks={() => void act({ type: "IMPORT_BOOKMARKS" })}
-      onSaveToken={(token, rememberToken) => void act({ type: "SAVE_TOKEN", token, rememberToken })}
+      onSaveToken={async (token, rememberToken) => {
+        if (await act({ type: "SAVE_TOKEN", token, rememberToken })) return serverState?.token;
+      }}
       onUpload={() => void actAfterSettings({ type: "UPLOAD_NOW" })}
       onCompareRemote={() => void actAfterSettings({ type: "COMPARE_REMOTE" })}
       onUseLocal={async (diffId) => {
@@ -388,7 +390,13 @@ export function ExtensionApp() {
           }
         }
       }}
-      onCloseDiff={(diffId) => void act({ type: "CLEAR_DIFF", diffId })}
+      onCloseDiff={(diffId) => {
+        // The worker can broadcast the comparison before the request that
+        // opened it resolves. Its queue orders dismissal behind that request.
+        void request({ type: "CLEAR_DIFF", diffId })
+          .then(acceptState)
+          .catch((cause) => setError(cause.message));
+      }}
       onOpenBookmarkManager={() => void act({ type: "OPEN_BOOKMARK_MANAGER" })}
       onSaveNotes={saveNotes}
       onDraftNotes={draftNotes}

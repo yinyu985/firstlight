@@ -1,0 +1,306 @@
+/* Notes-only refinements; the ID scope keeps overrides above the shared panel rules. */
+#notes-app {
+  border-color: color-mix(in srgb, var(--theme-color, #59d5b8) 24%, transparent);
+}
+
+#notes-app .notes-sidebar {
+  border-right-color: color-mix(in srgb, var(--theme-color, #59d5b8) 16%, transparent);
+}
+
+#notes-app .notes-sidebar-header {
+  border-bottom-color: transparent;
+}
+
+#notes-app .notes-sidebar-title {
+  gap: 8px;
+}
+
+#notes-app .notes-close-btn,
+#notes-app .notes-mobile-back {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 0;
+  color: rgba(226, 235, 231, 0.62);
+  background: transparent;
+  cursor: pointer;
+}
+
+#notes-app .notes-close-btn:hover,
+#notes-app .notes-mobile-back:hover {
+  color: #f1f2ef;
+  border-color: color-mix(in srgb, var(--theme-color, #59d5b8) 26%, transparent);
+  background: color-mix(in srgb, var(--theme-color, #59d5b8) 7%, transparent);
+}
+
+.theme-light #notes-app .notes-close-btn,
+.theme-light #notes-app .notes-mobile-back {
+  color: rgba(34, 45, 40, 0.64);
+}
+
+.theme-light #notes-app .notes-close-btn:hover,
+.theme-light #notes-app .notes-mobile-back:hover {
+  color: #171a18;
+}
+
+#notes-app .notes-readonly-badge {
+  align-self: center;
+  margin-right: auto;
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 2px 6px;
+  border: 1px solid color-mix(in srgb, var(--theme-color, #59d5b8) 24%, transparent);
+  border-radius: 0;
+  color: rgba(190, 207, 201, 0.64);
+  background: color-mix(in srgb, var(--theme-color, #59d5b8) 5%, transparent);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.theme-light #notes-app .notes-readonly-badge {
+  color: rgba(41, 55, 49, 0.64);
+}
+
+#notes-app .notes-search-wrap {
+  border-bottom-color: color-mix(in srgb, var(--theme-color, #59d5b8) 22%, transparent);
+}
+
+#notes-app .notes-item-wrap {
+  border-bottom-color: color-mix(in srgb, var(--theme-color, #59d5b8) 8%, transparent);
+}
+
+#notes-app .notes-item-wrap:hover {
+  background: color-mix(in srgb, var(--theme-color, #59d5b8) 7%, transparent);
+}
+
+#notes-app .notes-item-wrap.is-active {
+  background: color-mix(in srgb, var(--theme-color, #59d5b8) 12%, transparent);
+  box-shadow: inset 2px 0 var(--theme-color, #59d5b8);
+}
+
+#notes-app .notes-item-wrap.is-active .notes-item-title {
+  color: var(--theme-color, #59d5b8);
+}
+
+.theme-light #notes-app .notes-item-wrap.is-active .notes-item-title {
+  color: #171a18;
+}
+
+#notes-app .notes-item {
+  height: 45px;
+}
+#notes-app .notes-item-title {
+  font-size: 13px;
+}
+#notes-app .notes-item-time {
+  color: var(--panel-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+#notes-app .notes-search {
+  font-size: 12px;
+}
+#notes-app .notes-search::placeholder,
+#notes-app .notes-search-icon {
+  color: var(--panel-muted);
+}
+#notes-app .notes-sidebar-title h2 {
+  font-size: 24px;
+  letter-spacing: 0.07em;
+}
+
+#notes-app .notes-editor {
+  border-color: color-mix(in srgb, var(--theme-color, #59d5b8) 18%, transparent);
+  padding: 8px 22px 0;
+}
+
+#notes-app .notes-divider {
+  background: color-mix(in srgb, var(--theme-color, #59d5b8) 24%, transparent);
+}
+
+#notes-app .notes-title-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+#notes-app .notes-font {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  color: var(--panel-muted);
+  background: transparent;
+  cursor: pointer;
+}
+#notes-app .notes-font:hover,
+#notes-app .notes-font[aria-pressed="true"] {
+  color: var(--theme-color);
+  background: color-mix(in srgb, var(--theme-color) 10%, transparent);
+}
+#notes-app .notes-content.is-mono {
+  font-family: inherit;
+  font-size: 15px;
+}
+#notes-app .notes-title {
+  flex: 1;
+  min-width: 0;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+#notes-app .notes-content {
+  padding: 2px 4px 24px 0;
+  color: rgba(232, 238, 235, 0.9);
+  font-family:
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    "PingFang SC",
+    "Hiragino Sans GB",
+    "Microsoft YaHei",
+    sans-serif;
+  font-size: 16px;
+  line-height: 1.8;
+  overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.theme-light #notes-app .notes-content {
+  color: rgba(24, 30, 27, 0.86);
+}
+
+#notes-app .notes-statusbar {
+  padding: 4px 12px 4px 30px;
+}
+
+#notes-app .notes-mobile-bar {
+  flex: 0 0 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px var(--notes-panel-inset) 0;
+}
+
+#notes-app .notes-mobile-bar-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: rgba(190, 207, 201, 0.66);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.12em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.theme-light #notes-app .notes-mobile-bar-title {
+  color: rgba(41, 55, 49, 0.64);
+}
+
+#notes-app .notes-mobile-bar .notes-readonly-badge {
+  align-self: center;
+  flex: 0 1 auto;
+}
+
+@media (max-width: 600px) and (orientation: portrait) {
+  #notes-app {
+    --notes-new-button-size: 44px;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  #notes-app .notes-sidebar {
+    flex: 1 1 auto;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    min-height: 0;
+    border-right: 0;
+    border-bottom: 0;
+  }
+
+  #notes-app .notes-sidebar-header {
+    gap: 8px;
+    padding: 12px var(--notes-panel-inset) 8px 14px;
+  }
+
+  #notes-app .notes-sidebar-title {
+    min-height: var(--notes-new-button-size);
+    align-items: center;
+  }
+
+  #notes-app .notes-sidebar-title h2 {
+    font-size: 26px;
+  }
+
+  #notes-app .notes-font,
+  #notes-app .notes-close-btn,
+  #notes-app .notes-mobile-back {
+    width: var(--notes-new-button-size);
+    height: var(--notes-new-button-size);
+  }
+
+  #notes-app:not(.is-readonly) .notes-sidebar-title .notes-close-btn {
+    margin-right: calc(var(--notes-new-button-size) + 6px);
+  }
+
+  #notes-app .notes-content.is-mono {
+    font-size: 16px;
+  }
+  #notes-app .notes-sort-row button {
+    height: 44px;
+  }
+  #notes-app .notes-search {
+    font-size: 16px;
+  }
+  #notes-app .notes-search-wrap {
+    height: 44px;
+    margin: 0 var(--notes-panel-inset) 0 14px;
+  }
+
+  #notes-app .notes-list {
+    padding: 0 0 12px;
+  }
+
+  #notes-app .notes-new-btn {
+    top: 12px;
+    right: var(--notes-panel-inset);
+    bottom: auto;
+  }
+
+  #notes-app .notes-editor-column {
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 0;
+  }
+
+  #notes-app .notes-editor {
+    margin: 6px var(--notes-panel-inset) 0;
+    padding: 6px 16px 0;
+    min-height: 0;
+  }
+
+  #notes-app .notes-content {
+    padding: 2px 2px 20px 0;
+  }
+
+  #notes-app .notes-statusbar {
+    padding: 6px 12px 6px 24px;
+  }
+}

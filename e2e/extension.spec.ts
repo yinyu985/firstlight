@@ -166,6 +166,56 @@ test("starts the extension app", async () => {
   }
 });
 
+test("switching tabs during a Notes edit cannot replay an old list on close", async () => {
+  const profile = await mkdtemp(join(tmpdir(), "firstlight-notes-tabs-"));
+  const context = await launchExtensionContext(profile, resolve(import.meta.dirname, "../dist/extension"));
+  try {
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+    const url = `chrome-extension://${new URL(worker.url()).host}/newtab.html`;
+    const first = context.pages()[0] ?? (await context.newPage());
+    await first.goto(url);
+    await expect(first.locator(".app")).toBeVisible();
+    await first.keyboard.press("Escape");
+    const second = await context.newPage();
+    await second.goto(url);
+    await expect(second.locator(".app")).toBeVisible();
+    await first.bringToFront();
+    await first.getByLabel("Open note panel").click();
+    await first.getByLabel("Create new note").click();
+    await first.getByLabel("Note title").fill("Alpha");
+    // Headless Playwright keeps both tabs visible. Exercise the browser's
+    // hide notification while the real extension still has a pending edit.
+    await first.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await second.bringToFront();
+    await second.getByLabel("Open note panel").click();
+    await expect(second.getByLabel("Note title")).toHaveValue("Alpha");
+    await second.getByLabel("Create new note").click();
+    await second.getByLabel("Note title").fill("Beta");
+    await expect(first.locator(".notes-item")).toHaveCount(2);
+    await first.bringToFront();
+    await first.evaluate(() => {
+      Reflect.deleteProperty(document, "visibilityState");
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    const beta = first.locator(".notes-item").filter({ hasText: "Beta" });
+    await beta.focus();
+    await first.keyboard.down("Delete");
+    await first.keyboard.down("Delete");
+    await first.keyboard.up("Delete");
+    await expect(first.getByLabel("Confirm delete Beta")).toBeVisible();
+    await first.getByLabel("Close notes").click();
+    await first.reload();
+    await first.getByLabel("Open note panel").click();
+    await expect(first.locator(".notes-item-title")).toHaveText(["Beta", "Alpha"]);
+  } finally {
+    await context.close();
+    await rm(profile, { recursive: true, force: true });
+  }
+});
+
 test("real extension diff restores remote data and uploads a reviewed local change", async () => {
   const extensionPath = resolve(import.meta.dirname, "../dist/extension");
   const userDataDir = await mkdtemp(join(tmpdir(), "firstlight-sync-e2e-"));
@@ -174,6 +224,10 @@ test("real extension diff restores remote data and uploads a reviewed local chan
   let content = await encodeGistSnapshot(snapshot, "firstlight-e2e-token");
   let uploads = 0;
   await context.route("https://api.github.com/**", async (route) => {
+    if (route.request().headers().authorization === "Bearer rejected-e2e-token") {
+      await route.fulfill({ status: 401, json: { message: "Bad credentials" } });
+      return;
+    }
     expect(route.request().headers().authorization).toBe("Bearer firstlight-e2e-token");
     if (route.request().method() === "PATCH") {
       const body = route.request().postDataJSON() as { files: { "firstlight.json": { content: string } } };
@@ -217,7 +271,10 @@ test("real extension diff restores remote data and uploads a reviewed local chan
     await expect(page.locator(".cm-mergeView")).toBeVisible();
     await expect(page.locator(".cm-editor").first()).toHaveCSS("background-color", "rgb(247, 248, 245)");
     await expect(page.locator(".diff-dialog")).toHaveCSS("background-color", "rgb(241, 242, 239)");
-    await page.getByRole("button", { name: "USE REMOTE", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".sync-heading-status")).toHaveText("Sync paused. Open Diff to resume.");
+    await page.getByRole("button", { name: "DIFF", exact: true }).click();
+    await page.getByRole("button", { name: "Replace local with remote", exact: true }).click();
     await expect
       .poll(async () =>
         page.evaluate(async () => {
@@ -242,10 +299,14 @@ test("real extension diff restores remote data and uploads a reviewed local chan
     });
     await expect(page.getByRole("button", { name: "Local addition", exact: false })).toBeVisible();
     await page.getByRole("button", { name: "Open settings" }).click();
+    await expect(page.locator(".sync-heading-status")).toHaveText("Saved locally. Waiting to upload");
     await page.getByRole("button", { name: "DIFF", exact: true }).click();
     await expect(page.locator(".cm-mergeView")).toBeVisible();
     await expect(page.locator(".cm-editor").first()).toHaveCSS("background-color", "rgb(8, 13, 16)");
-    await page.getByRole("button", { name: "USE LOCAL", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".sync-heading-status")).toHaveText("Saved locally. Waiting to upload");
+    await page.getByRole("button", { name: "DIFF", exact: true }).click();
+    await page.getByRole("button", { name: "Replace remote with local", exact: true }).click();
     await expect.poll(() => uploads).toBe(1);
     await expect
       .poll(async () =>
@@ -256,6 +317,20 @@ test("real extension diff restores remote data and uploads a reviewed local chan
       )
       .toBe("Uploaded to remote");
     expect(snapshot.bookmarks.some((item) => item.title === "Local addition")).toBe(true);
+    const field = page.getByRole("textbox", { name: "GitHub token" });
+    const overwrite = page.getByRole("button", { name: "Overwrite remote" });
+    const compare = page.getByRole("button", { name: "DIFF", exact: true });
+    await field.fill("rejected-e2e-token");
+    await expect(overwrite).toBeDisabled();
+    await page.getByRole("button", { name: "SAVE", exact: true }).click();
+    await expect(page.getByRole("alert")).toContainText("Bad credentials");
+    await expect(overwrite).toBeDisabled();
+    await expect(compare).toBeDisabled();
+    await page.getByRole("button", { name: "Use saved token" }).click();
+    await expect(field).toHaveValue("firstlight-e2e-token");
+    await expect(overwrite).toBeEnabled();
+    await expect(compare).toBeEnabled();
+    expect(uploads).toBe(1);
   } finally {
     await context.close();
     await rm(userDataDir, { recursive: true, force: true });

@@ -236,39 +236,41 @@ export function useNotes(options: UseNotesOptions = {}): NotesHook {
     return notes.find((note) => note.id === selectedNoteId) ?? null;
   }, [notes, selectedNoteId]);
 
-  useEffect(() => {
-    if (!isReady || persistencePausedRef.current) return;
+  // Hiding a tab must acknowledge the same version as the debounce timer.
+  // Otherwise the tab ignores later broadcasts and replays its old list on close.
+  const persistLatest = useCallback(() => {
+    const version = notesRef.current;
+    const save = onSaveRef.current;
+    if (!save || !dirtyRef.current || persistencePausedRef.current || version === savedNotesRef.current || inFlightVersionsRef.current.has(version)) return;
+    const sequence = ++saveSequenceRef.current;
+    inFlightVersionsRef.current.add(version);
+    void Promise.resolve(save(toSyncNotes(version)))
+      .then(() => {
+        inFlightVersionsRef.current.delete(version);
+        if (sequence < successfulSaveSequenceRef.current) return;
+        successfulSaveSequenceRef.current = sequence;
+        savedNotesRef.current = version;
+        dirtyRef.current = notesRef.current !== version;
+      })
+      .catch((cause) => {
+        inFlightVersionsRef.current.delete(version);
+        if (!readyRenderedRef.current || persistencePausedRef.current || notesRef.current !== version || !canRetrySave(cause)) return;
+        if (retryTimer.current !== null) window.clearTimeout(retryTimer.current);
+        retryTimer.current = window.setTimeout(() => {
+          retryTimer.current = null;
+          setPersistenceRevision((current) => current + 1);
+        }, 1_000);
+      });
+  }, []);
 
-    if (!onSave) return;
-    if (persistTimer.current !== null) {
-      window.clearTimeout(persistTimer.current);
-    }
+  useEffect(() => {
+    if (!isReady || persistencePausedRef.current || !onSave || !dirtyRef.current) return;
+    if (persistTimer.current !== null) window.clearTimeout(persistTimer.current);
     persistTimer.current = window.setTimeout(() => {
       persistTimer.current = null;
-      const payload = toSyncNotes(notes);
-      if (notes === savedNotesRef.current || inFlightVersionsRef.current.has(notes)) return;
-      const sequence = ++saveSequenceRef.current;
-      inFlightVersionsRef.current.add(notes);
-      void Promise.resolve(onSave(payload))
-        .then(() => {
-          inFlightVersionsRef.current.delete(notes);
-          if (sequence >= successfulSaveSequenceRef.current) {
-            successfulSaveSequenceRef.current = sequence;
-            savedNotesRef.current = notes;
-            dirtyRef.current = notesRef.current !== notes;
-          }
-        })
-        .catch((cause) => {
-          inFlightVersionsRef.current.delete(notes);
-          if (persistencePausedRef.current || !canRetrySave(cause)) return;
-          if (retryTimer.current !== null) window.clearTimeout(retryTimer.current);
-          retryTimer.current = window.setTimeout(() => {
-            retryTimer.current = null;
-            setPersistenceRevision((current) => current + 1);
-          }, 1_000);
-        });
+      persistLatest();
     }, AUTO_SAVE_MS);
-  }, [isReady, notes, onSave, persistenceRevision]);
+  }, [isReady, notes, onSave, persistenceRevision, persistLatest]);
 
   useEffect(() => {
     if (!isReady || onSave || initialNotes !== undefined) return;
@@ -291,12 +293,8 @@ export function useNotes(options: UseNotesOptions = {}): NotesHook {
       if (!readyRenderedRef.current || persistencePausedRef.current) return;
 
       const latestNotes = notesRef.current;
-      const latestOnSave = onSaveRef.current;
-      if (latestOnSave) {
-        const payload = toSyncNotes(latestNotes);
-        if (dirtyRef.current && latestNotes !== savedNotesRef.current) {
-          void Promise.resolve(latestOnSave(payload)).catch(() => undefined);
-        }
+      if (onSaveRef.current) {
+        persistLatest();
       } else if (initialNotesRef.current === undefined) {
         const selectedId = selectedNoteIdRef.current;
         const selected = latestNotes.some((note) => note.id === selectedId) ? selectedId : null;
@@ -312,8 +310,9 @@ export function useNotes(options: UseNotesOptions = {}): NotesHook {
       window.removeEventListener("pagehide", flush);
       document.removeEventListener("visibilitychange", onVisibility);
       flush();
+      readyRenderedRef.current = false;
     };
-  }, []);
+  }, [persistLatest]);
 
   const updateSelectedNote = useCallback((field: "title" | "content", value: string) => {
     const selectedId = selectedNoteIdRef.current;

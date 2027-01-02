@@ -65,7 +65,7 @@ export function VirtualItems<T>({
     if (focusIndex === undefined) return;
     const target = ref.current?.querySelector<HTMLElement>(`[data-virtual-index="${focusIndex}"] button:not(:disabled)`);
     target?.focus({ preventScroll: true });
-    target?.scrollIntoView({ block: "nearest" });
+    target?.scrollIntoView?.({ block: "nearest" });
     setFocusIndex(undefined);
   }, [focusIndex, ref]);
 
@@ -80,27 +80,38 @@ export function VirtualItems<T>({
       className={className}
       style={style}
       data-virtualized={virtual || undefined}
+      data-items-host=""
       onKeyDown={(event) => {
-        if (!virtual || event.defaultPrevented || !(event.target instanceof HTMLElement)) return;
-        const item = event.target.closest<HTMLElement>("[data-virtual-index]");
+        if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || !(event.target instanceof HTMLElement)) return;
+        // Nested folder events belong to the innermost list, not the grid.
+        if (event.target.closest("[data-items-host]") !== event.currentTarget) return;
+        const item = event.target.closest<HTMLElement>(virtual ? "[data-virtual-index]" : "[data-item-index]");
         if (!item) return;
-        const index = Number(item.dataset.virtualIndex);
+        const index = Number(virtual ? item.dataset.virtualIndex : item.dataset.itemIndex);
         let next: number | undefined;
         if (event.key === "ArrowDown") next = index + columns;
         else if (event.key === "ArrowUp") next = index - columns;
+        else if (event.key === "ArrowRight" && columnWidth) next = index + 1;
+        else if (event.key === "ArrowLeft" && columnWidth) next = index - 1;
         else if (event.key === "Home") next = 0;
         else if (event.key === "End") next = items.length - 1;
-        else if (event.key === "Tab") {
+        else if (virtual && event.key === "Tab") {
           const controls = Array.from(item.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], [tabindex="0"]'));
           if (event.shiftKey && event.target === controls[0] && index === start && index > 0) next = index - 1;
           if (!event.shiftKey && event.target === controls.at(-1) && index === end - 1 && index < items.length - 1) next = index + 1;
         }
-        if (next === undefined || next < 0 || next >= items.length) return;
-        const step = event.key === "End" || event.key === "ArrowUp" || (event.key === "Tab" && event.shiftKey) ? -1 : 1;
+        if (next === undefined) return;
+        event.preventDefault();
+        const step = event.key === "End" || event.key === "ArrowUp" || event.key === "ArrowLeft" || (event.key === "Tab" && event.shiftKey) ? -1 : 1;
         while (next >= 0 && next < items.length && isFocusable && !isFocusable(items[next])) next += step;
         if (next < 0 || next >= items.length) return;
-        event.preventDefault();
-        event.stopPropagation();
+        if (!virtual) {
+          const target = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(`[data-item-index="${next}"]`)).find(
+            (node) => node.closest("[data-items-host]") === event.currentTarget
+          );
+          target?.focus();
+          return;
+        }
         const first = Math.max(0, Math.floor(next / columns) - 6) * columns;
         setRange({ start: first, end: Math.min(items.length, first + Math.max(100, columns * 30)) });
         setFocusIndex(next);

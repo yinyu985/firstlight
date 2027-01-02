@@ -29,6 +29,7 @@
 ## Everyday use
 
 - **Find a page.** Search by title, URL or folder name, even if you forgot where you saved it. Bookmarks without titles show their domain names.
+- **Use the keyboard.** With the page focused, press `/` to search, use the arrow keys to select an item, and press Enter to open it. Press Esc to dismiss results or go up one folder level.
 - **Take notes.** Open the notebook in the bottom-left corner. The extension saves edits automatically. In the web app you can read and search your notes.
 - **Set your Safari homepage.** [Connect the extension to Gist](#sync), then enter the same token in the [web app](https://yinyu985.github.io/firstlight/). On a Mac, go to **Safari → Settings → General** and set **Homepage** to `https://yinyu985.github.io/firstlight/`. Your Safari bookmarks stay untouched.
 
@@ -56,7 +57,7 @@ The extension needs read and write access to display and restore your bookmarks 
 
 **Missing an update on your phone?** Choose **Settings → Sync → Refresh now**. A successful refresh loads the latest bookmarks and notes and replaces local display preferences with those from the extension. Otherwise, the web app shows cached data and checks for updates when you open or return to the page, at most once every 10 minutes. The extension uploads your language with the other display settings. The web app only reads the Gist, so changing the language there affects this browser alone.
 
-> **Compare before replacing data.** In the extension, **Upload** replaces the remote snapshot with your local copy. **Use remote** replaces your local bookmarks bar, notes and synced settings. Neither action merges individual items.
+> **Compare before replacing data.** In the extension, **Overwrite remote** replaces the remote snapshot with your local copy. **Replace local with remote** replaces your local bookmarks bar, notes and synced settings. Neither action merges individual items.
 >
 > **Keep your token and Gist URL private.** Only note bodies are encrypted in the Gist. Bookmarks, settings and note titles remain readable. GitHub receives the token that can decrypt your notes. Only remember it on trusted devices. To rotate it, save the new token in the extension without clearing the old one first.
 
@@ -65,7 +66,7 @@ The extension needs read and write access to display and restore your bookmarks 
 <details>
 <summary>Development and self-hosting</summary>
 
-Use Node.js 22 and npm 10. Run `npm ci` to install dependencies, `npm run dev:online` to start the local web app, and `npm run check` to run all checks.
+Use Node.js 22 and npm 10. Run `npm ci` to install dependencies and `npm run dev:online` to start the local web app. `npm run check:static` runs lint, formatting, type checks, unit coverage and the dependency audit; `npm run check:browser` builds and runs browser tests; `npm run check` runs both.
 
 `npm run build` creates `dist/extension` and `dist/online`. Serve `dist/online` over HTTPS and preserve the [per-page security policies](hosting.ts), including the separate policy for the data bookmark viewer.
 

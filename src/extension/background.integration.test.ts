@@ -791,6 +791,34 @@ describe("extension background integration", () => {
       right: { bookmarks: [] }
     });
     expect(mock.getStored().sync?.phase).toBe("conflict");
+    await sendRequest(mock.messageListeners[0], { type: "CLEAR_DIFF", diffId: mock.getStored().pendingDiff!.id });
+    expect(mock.getStored().pendingUpload).toBeUndefined();
+  });
+
+  it("retains edits made while a startup read is in flight when the user closes the comparison", async () => {
+    const base = snapshotFrom([], DEFAULT_SETTINGS, [], LOCAL_TIME);
+    const mock = chromeMock(await connectedState(base));
+    let finish!: (value: RemoteSnapshot) => void;
+    gistMock.read.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    vi.stubGlobal("chrome", mock.api);
+    await import("./background");
+    const listener = mock.messageListeners[0];
+    await sendRequest(listener, { type: "GET_STATE" });
+    await flushImmediateTimers();
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    await sendRequest(listener, { type: "SAVE_SETTINGS", settings: { ...DEFAULT_SETTINGS, language: "zh" } });
+    const queued = mock.getStored().pendingUpload;
+    expect(queued).toBeDefined();
+    finish(remote(base));
+    await vi.waitFor(() => expect(mock.getStored().pendingDiff).toBeDefined());
+    await sendRequest(listener, { type: "CLEAR_DIFF", diffId: mock.getStored().pendingDiff!.id });
+    expect(mock.getStored().pendingUpload).toEqual(queued);
+    expect(gistMock.update).not.toHaveBeenCalled();
   });
 
   it("restores a reviewed remote snapshot and clears the restore journal after verification", async () => {
@@ -939,6 +967,94 @@ describe("extension background integration", () => {
     expect(gistMock.update).not.toHaveBeenCalled();
   });
 
+  it.each([false, true])("resumes a compared local edit on close and rechecks the remote before upload (remote changed: %s)", async (changed) => {
+    const base = snapshotFrom([], DEFAULT_SETTINGS, [], LOCAL_TIME);
+    const state = await connectedState(base);
+    state.toast = { id: "previous", message: "Uploaded to remote", expiresAt: Date.now() + 5000 };
+    const mock = chromeMock(state);
+    vi.stubGlobal("chrome", mock.api);
+    gistMock.read.mockResolvedValue(remote(base));
+    await import("./background");
+    const listener = mock.messageListeners[0];
+    const notes = [{ id: "a", name: "New", content: "Edited", createtime: LOCAL_TIME, updatetime: LOCAL_TIME }];
+    const saved = await sendRequest(listener, { type: "SAVE_NOTES", notes });
+    expect(saved.state?.sync.message).toBe("Saved locally. Waiting to upload");
+    expect(saved.state?.toast).toBeUndefined();
+    const original = mock.getStored().pendingUpload!;
+    await vi.advanceTimersByTimeAsync(1500);
+    const diff = (await sendRequest(listener, { type: "COMPARE_REMOTE" })).state!.diff!;
+    expect(mock.getStored().pendingUpload).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(2000);
+    const closed = await sendRequest(listener, { type: "CLEAR_DIFF", diffId: diff.id });
+    expect(closed.state?.diff).toBeUndefined();
+    expect(closed.state?.sync.message).toBe("Saved locally. Waiting to upload");
+    expect(mock.getStored().pendingUpload).toEqual(original);
+    if (changed) gistMock.read.mockResolvedValue(remote(snapshotFrom([], { ...DEFAULT_SETTINGS, language: "zh" }, [], LOCAL_TIME)));
+    await vi.advanceTimersByTimeAsync(original.dueAt - Date.now() - 1);
+    expect(gistMock.read).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await vi.waitFor(() => expect(mock.getStored().sync?.phase).toBe(changed ? "conflict" : "synced"));
+    expect(gistMock.read).toHaveBeenCalledTimes(2);
+    expect(gistMock.update).toHaveBeenCalledTimes(changed ? 0 : 1);
+  });
+
+  it.each([true, false])("keeps unresolved changes paused across restart until reviewed (first connection: %s)", async (first) => {
+    const base = snapshotFrom([], DEFAULT_SETTINGS, [], LOCAL_TIME);
+    const other = remote(snapshotFrom([], { ...DEFAULT_SETTINGS, language: "zh" }, [], LOCAL_TIME));
+    const mock = chromeMock(first ? { setupSeen: true, settings: DEFAULT_SETTINGS } : await connectedState(base));
+    vi.stubGlobal("chrome", mock.api);
+    gistMock.discover.mockResolvedValue([other]);
+    gistMock.read.mockResolvedValue(other);
+    await import("./background");
+    const listener = mock.messageListeners[0];
+    if (!first) await sendRequest(listener, { type: "SAVE_SETTINGS", settings: { ...DEFAULT_SETTINGS, language: "en" } });
+    const result = await sendRequest(listener, first ? { type: "SAVE_TOKEN", token: "token", rememberToken: true } : { type: "COMPARE_REMOTE" });
+    const closed = await sendRequest(listener, { type: "CLEAR_DIFF", diffId: result.state!.diff!.id });
+    expect(closed.state?.sync.message).toBe("Sync paused. Open Diff to resume.");
+    expect(closed.state?.toast?.message).toBe(closed.state?.sync.message);
+    await sendRequest(listener, { type: "SAVE_SETTINGS", settings: { ...DEFAULT_SETTINGS, openTarget: "current-tab" } });
+    expect(mock.getStored().pendingUpload).toBeUndefined();
+    vi.resetModules();
+    await import("./background");
+    const next = mock.messageListeners[1];
+    const rebooted = await sendRequest(next, { type: "GET_STATE" });
+    expect(rebooted.state?.sync.message).toBe("Sync paused. Open Diff to resume.");
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(gistMock.update).not.toHaveBeenCalled();
+    const review = await sendRequest(next, { type: "COMPARE_REMOTE" });
+    const resolved = await sendRequest(next, { type: "USE_LOCAL", diffId: review.state!.diff!.id });
+    expect(resolved.state?.sync.phase).toBe("synced");
+    expect(mock.getStored().syncEnabled).toBe(true);
+  });
+
+  it("preserves the suspended upload through a worker restart and debounces newer edits in the comparison", async () => {
+    const base = snapshotFrom([], DEFAULT_SETTINGS, [], LOCAL_TIME);
+    const mock = chromeMock(await connectedState(base));
+    vi.stubGlobal("chrome", mock.api);
+    gistMock.read.mockResolvedValue(remote(base));
+    await import("./background");
+    await sendRequest(mock.messageListeners[0], { type: "SAVE_SETTINGS", settings: { ...DEFAULT_SETTINGS, language: "zh" } });
+    await sendRequest(mock.messageListeners[0], { type: "COMPARE_REMOTE" });
+    vi.resetModules();
+    await import("./background");
+    const listener = mock.messageListeners[1];
+    await vi.advanceTimersByTimeAsync(12000);
+    expect(gistMock.update).not.toHaveBeenCalled();
+    const newer = await sendRequest(listener, { type: "SAVE_SETTINGS", settings: { ...DEFAULT_SETTINGS, language: "en" } });
+    expect(mock.getStored().pendingUpload).toBeUndefined();
+    const deadline = Date.now() + 10000;
+    await vi.advanceTimersByTimeAsync(1000);
+    await sendRequest(listener, { type: "CLEAR_DIFF", diffId: newer.state!.diff!.id });
+    expect(mock.getStored().pendingUpload?.dueAt).toBe(deadline);
+    await vi.advanceTimersByTimeAsync(9000);
+    await vi.waitFor(() => expect(mock.getStored().sync?.phase).toBe("synced"));
+    expect(gistMock.update).toHaveBeenCalledExactlyOnceWith(
+      "gist-1",
+      expect.objectContaining({ config: expect.objectContaining({ language: "en" }) }),
+      expect.anything()
+    );
+  });
+
   it("persists a debounced upload and arms both worker and Chrome alarm scheduling", async () => {
     const baseline = snapshotFrom([], DEFAULT_SETTINGS, [], LOCAL_TIME);
     const mock = chromeMock(await connectedState(baseline));
@@ -951,6 +1067,7 @@ describe("extension background integration", () => {
 
     expect(response.ok).toBe(true);
     expect(mock.getStored().pendingUpload).toEqual({ dueAt: Date.now() + 10_000, attempts: 0 });
+    expect(response.state?.sync.message).toBe("Saved locally. Waiting to upload");
     expect(mock.alarmsCreate).toHaveBeenLastCalledWith("firstlight-pending-upload", { when: Date.now() + 10_000 });
   });
 
@@ -1112,6 +1229,7 @@ describe("worker and restore failure regressions", () => {
     await vi.advanceTimersByTimeAsync(200);
     await flushAsync();
     await vi.waitFor(() => expect(mock.getStored().pendingUpload).toBeDefined());
+    expect(mock.getStored().sync?.message).toBe("Saved locally. Waiting to upload");
   });
   it("surfaces an invalid restore journal in a fresh toast", async () => {
     const base = snapshotFrom([], DEFAULT_SETTINGS, [], LOCAL_TIME);

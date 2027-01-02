@@ -165,7 +165,7 @@ export const DEFAULT_SETTINGS: SyncedSettings = {
   texture: normalizeTexture({ type: "none" }),
   foreground: {
     color: "#e8f0ed",
-    fontSize: 12
+    fontSize: 14
   },
   layout: {
     rows: 3,
