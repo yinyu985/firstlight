@@ -41,6 +41,7 @@ import {
   normalizeDynamicParameters,
   normalizeDynamicSpeed
 } from "../shared/dynamicEffects";
+import { TEXTURE_DEFINITIONS, getTextureDefinition, textureCssVariables, textureDefaults } from "../shared/textures";
 import type { AppState } from "../shared/protocol";
 import { canOpenBookmark } from "../shared/url";
 import { countBookmarkUrls as countUrls, createBookmarkIndex, getBookmarkTitle, searchBookmarkIndex } from "./bookmarks";
@@ -850,6 +851,7 @@ function ShellContent(props: Props) {
     if (current.type !== "gradient") return;
     setBackground({ ...current, ...patch });
   };
+  const setTexture = (texture: SyncedSettings["texture"]) => updateSettings({ ...state.settings, texture });
 
   const gridWidth = gridFit.columns * gridFit.columnWidth + (gridFit.columns - 1) * gridFit.gap;
   const modeColorSettings = genericColorSettings(state.settings.background);
@@ -905,6 +907,12 @@ function ShellContent(props: Props) {
         </ErrorBoundary>
       )}
       <div className="scanlines" />
+      <div
+        className="texture-overlay"
+        data-texture={state.settings.texture.type}
+        style={textureCssVariables(state.settings.texture) as CSSProperties}
+        aria-hidden="true"
+      />
 
       <div
         ref={syncToastRef}
@@ -1355,6 +1363,68 @@ function ShellContent(props: Props) {
                     </div>
                   </div>
                 )}
+                {(() => {
+                  const texture = state.settings.texture;
+                  const definition = getTextureDefinition(texture.type);
+                  return (
+                    <>
+                      <div className="setting-line">
+                        <label>{t("Texture overlay", "纹理叠加")}</label>
+                        <Picker
+                          value={texture.type}
+                          options={TEXTURE_DEFINITIONS.map((item) => ({ value: item.type, label: t(item.label.en, item.label.zh) }))}
+                          menuClass="texture-menu"
+                          label={t("Texture overlay", "纹理叠加")}
+                          onChange={(type) => setTexture(textureDefaults(type))}
+                        />
+                      </div>
+                      {texture.type !== "none" && (
+                        <>
+                          {definition.color !== undefined && (
+                            <div className="setting-line">
+                              <label>{t("Texture color", "纹理颜色")}</label>
+                              <ColorInput
+                                label={t("Texture color", "纹理颜色")}
+                                value={texture.color}
+                                onChange={(color) => setTexture({ ...texture, color })}
+                              />
+                            </div>
+                          )}
+                          <div className="setting-line size-line">
+                            <label>
+                              <span>{t("Texture opacity", "纹理不透明度")}</span>
+                              <b>{texture.opacity}</b>
+                            </label>
+                            <input
+                              aria-label={t("Texture opacity", "纹理不透明度")}
+                              type="range"
+                              min={definition.opacity.min}
+                              max={definition.opacity.max}
+                              step={definition.opacity.step}
+                              value={texture.opacity}
+                              onChange={(event) => setTexture({ ...texture, opacity: Number(event.target.value) })}
+                            />
+                          </div>
+                          <div className="setting-line size-line">
+                            <label>
+                              <span>{t("Texture density", "纹理密度")}</span>
+                              <b>{texture.size}</b>
+                            </label>
+                            <input
+                              aria-label={t("Texture density", "纹理密度")}
+                              type="range"
+                              min={definition.size.min}
+                              max={definition.size.max}
+                              step={definition.size.step}
+                              value={texture.size}
+                              onChange={(event) => setTexture({ ...texture, size: Number(event.target.value) })}
+                            />
+                          </div>
+                        </>
+                      )}
+                    </>
+                  );
+                })()}
               </section>
 
               <section className="settings-section">

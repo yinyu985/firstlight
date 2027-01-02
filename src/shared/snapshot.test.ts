@@ -93,6 +93,7 @@ describe("canonical snapshot order", () => {
         rows: DEFAULT_SETTINGS.layout.rows
       },
       foreground: { fontSize: DEFAULT_SETTINGS.foreground.fontSize, color: DEFAULT_SETTINGS.foreground.color },
+      texture: { opacity: 0.4, size: 500, color: "#ffffff", type: "topographic" as const },
       background: { angle: 145, to: "#13242a", from: "#070b12", type: "gradient" as const },
       openTarget: DEFAULT_SETTINGS.openTarget,
       language: DEFAULT_SETTINGS.language
@@ -104,6 +105,7 @@ describe("canonical snapshot order", () => {
       "language",
       "openTarget",
       "background",
+      "texture",
       "dynamicEffectProfiles",
       "foreground",
       "layout",
@@ -111,6 +113,8 @@ describe("canonical snapshot order", () => {
       "features"
     ]);
     expect(Object.keys(snapshot.config.background)).toEqual(["type", "from", "to", "angle"]);
+    expect(Object.keys(snapshot.config.texture)).toEqual(["type", "color", "size", "opacity"]);
+    expect(snapshot.config.texture).toEqual({ type: "topographic", color: "#ffffff", size: 500, opacity: 0.4 });
     expect(Object.keys(snapshot.config.foreground)).toEqual(["color", "fontSize"]);
     expect(Object.keys(snapshot.config.layout)).toEqual(["rows", "columns", "bookmarkAlignment"]);
     expect(Object.keys(snapshot.config.features)).toEqual([

@@ -15,7 +15,7 @@
   <strong><a href="https://github.com/yinyu985/firstlight/releases/latest">Download</a></strong> ·
   <a href="#install">Install</a> ·
   <a href="#sync">Sync</a> ·
-  <a href="https://yinyu985.github.io/firstlight/">Web app</a> ·
+  <a href="https://firstlight-online.pages.dev/">Web app</a> ·
   <a href="https://github.com/yinyu985/firstlight/issues">Feedback</a>
 </p>
 
@@ -30,11 +30,11 @@
 
 - **Find a page.** Search by title, URL or folder name, even if you forgot where you saved it. Bookmarks without titles show their domain names.
 - **Take notes.** Open the notebook in the bottom-left corner. The extension saves edits automatically. In the web app you can read and search your notes.
-- **Set your Safari homepage.** [Connect the extension to Gist](#sync), then enter the same token in the [web app](https://yinyu985.github.io/firstlight/). On a Mac, go to **Safari → Settings → General** and set **Homepage** to `https://yinyu985.github.io/firstlight/`. Your Safari bookmarks stay untouched.
+- **Set your Safari homepage.** [Connect the extension to Gist](#sync), then enter the same token in the [web app](https://firstlight-online.pages.dev/). On a Mac, go to **Safari → Settings → General** and set **Homepage** to `https://firstlight-online.pages.dev/`. Your Safari bookmarks stay untouched.
 
 ## Customization
 
-Move the pointer to the bottom-right corner and click the gear. Choose a solid color, gradient or animated background, adjust the grid, or hide the clock and search box. Set the language to System, 中文 or English.
+Move the pointer to the bottom-right corner and click the gear. Choose a solid color, gradient or animated background, overlay textures such as grain or topographic lines, adjust the grid, or hide the clock and search box. Set the language to System, 中文 or English.
 
 |                                                 [Notes · Sorted by last edit](docs/images/notes-en.webp)                                                 |                                            [Settings · Gradient and text size](docs/images/settings-en.webp)                                            |
 | :------------------------------------------------------------------------------------------------------------------------------------------------------: | :-----------------------------------------------------------------------------------------------------------------------------------------------------: |
@@ -60,7 +60,7 @@ The extension needs read and write access to display and restore your bookmarks 
 >
 > **Keep your token and Gist URL private.** Only note bodies are encrypted in the Gist. Bookmarks, settings and note titles remain readable. GitHub receives the token that can decrypt your notes. Only remember it on trusted devices. To rotate it, save the new token in the extension without clearing the old one first.
 
-[Connection, migration and recovery guide](https://yinyu985.github.io/firstlight/help.html?lang=en) · [Privacy policy](https://yinyu985.github.io/firstlight/privacy.html?lang=en)
+[Connection, migration and recovery guide](https://firstlight-online.pages.dev/help.html?lang=en) · [Privacy policy](https://firstlight-online.pages.dev/privacy.html?lang=en)
 
 <details>
 <summary>Development and self-hosting</summary>

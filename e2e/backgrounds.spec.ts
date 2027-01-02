@@ -137,3 +137,29 @@ test("Flash applies live parameters without recreating WebGL programs", async ({
   await expect(slider).toHaveValue("24");
   expect(await programs()).toBe(before);
 });
+
+test("texture overlay renders a saved texture and can be changed from settings", async ({ page }, testInfo) => {
+  const snapshot = sampleSnapshot();
+  snapshot.config.texture = { type: "topographic", color: "#ffdd66", size: 500, opacity: 0.4 };
+  await connectOnline(page, snapshot);
+  const overlay = page.locator(".texture-overlay");
+  await expect(overlay).toHaveAttribute("data-texture", "topographic");
+  await expect(overlay).toHaveCSS("background-color", "rgb(255, 221, 102)");
+  await expect(overlay).toHaveCSS("opacity", "0.4");
+  await expect(overlay).toHaveCSS("mask-size", "500px auto");
+  await page.screenshot({ path: testInfo.outputPath("texture-topographic.png") });
+
+  await page.getByRole("button", { name: "Open settings" }).click();
+  await page.getByRole("button", { name: "Texture overlay" }).click();
+  await page.getByRole("option", { name: "Grid" }).click();
+  await expect(overlay).toHaveAttribute("data-texture", "grid");
+  await expect(overlay).toHaveCSS("--texture-size", "30px");
+  await expect(overlay).toHaveCSS("--texture-opacity", "0.4");
+  await page.getByRole("slider", { name: "Texture opacity" }).evaluate((node) => {
+    const input = node as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, "0.8");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await expect(overlay).toHaveCSS("opacity", "0.8");
+});

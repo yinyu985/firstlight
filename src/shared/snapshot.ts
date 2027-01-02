@@ -13,6 +13,7 @@ import {
 import { getDynamicEffectSpeed, isDynamicEffect, normalizeDynamicEffect, normalizeDynamicParameters, normalizeDynamicSpeed } from "./dynamicEffects";
 import { isEastEightTimestamp } from "./timestamp";
 import { normalizeLanguage } from "./language";
+import { getTextureDefinition, isTextureType } from "./textures";
 
 const encoder = new TextEncoder();
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
@@ -188,6 +189,32 @@ export function validateSnapshot(input: unknown): Snapshot {
     if ((speedSpec.integer && !Number.isInteger(speed)) || speed < speedSpec.min || speed > speedSpec.max) {
       throw new SnapshotValidationError("Invalid dynamic background speed");
     }
+  }
+  const texture = config.texture as Record<string, unknown> | undefined;
+  const textureType = texture?.type;
+  const textureColor = texture?.color;
+  const textureSize = texture?.size;
+  const textureOpacity = texture?.opacity;
+  if (
+    !texture ||
+    !isTextureType(textureType) ||
+    typeof textureColor !== "string" ||
+    !HEX_COLOR.test(textureColor) ||
+    typeof textureSize !== "number" ||
+    !Number.isFinite(textureSize) ||
+    typeof textureOpacity !== "number" ||
+    !Number.isFinite(textureOpacity)
+  ) {
+    throw new SnapshotValidationError("Invalid texture settings");
+  }
+  const textureDefinition = getTextureDefinition(textureType);
+  if (
+    textureSize < textureDefinition.size.min ||
+    textureSize > textureDefinition.size.max ||
+    textureOpacity < textureDefinition.opacity.min ||
+    textureOpacity > textureDefinition.opacity.max
+  ) {
+    throw new SnapshotValidationError("Invalid texture settings");
   }
   const parseDynamicEffectProfiles = (input: unknown): DynamicEffectProfiles => {
     if (input === undefined) return {};
@@ -377,6 +404,12 @@ export function validateSnapshot(input: unknown): Snapshot {
                   speed: normalizeDynamicSpeed(normalizeDynamicEffect(background.effect), background.speed as number),
                   parameters: normalizeDynamicParameters(normalizeDynamicEffect(background.effect), background.parameters)
                 },
+      texture: {
+        type: textureType,
+        color: textureColor,
+        size: textureSize,
+        opacity: textureOpacity
+      },
       dynamicEffectProfiles,
       foreground: { color: foreground.color as string, fontSize: foreground.fontSize as number },
       layout: { rows: layout.rows as number, columns: layout.columns as number, bookmarkAlignment },

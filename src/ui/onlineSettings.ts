@@ -19,6 +19,7 @@ export function applySettingsChanges(before: SyncedSettings, after: SyncedSettin
     openTarget: changed("openTarget") ? after.openTarget : target.openTarget,
     clockPosition: changed("clockPosition") ? after.clockPosition : target.clockPosition,
     background: changed("background") ? after.background : target.background,
+    texture: changed("texture") ? after.texture : target.texture,
     dynamicEffectProfiles: changed("dynamicEffectProfiles") ? after.dynamicEffectProfiles : target.dynamicEffectProfiles,
     foreground: applyFields(before.foreground, after.foreground, target.foreground),
     layout: applyFields(before.layout, after.layout, target.layout),

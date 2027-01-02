@@ -7,7 +7,9 @@ import {
   type DynamicEffectParameters
 } from "./dynamicEffects";
 import { normalizeLanguage, type LanguagePreference } from "./language";
+import { normalizeTexture, type TextureSettings } from "./textures";
 export type { DynamicEffect, DynamicEffectParameters } from "./dynamicEffects";
+export type { TextureSettings, TextureType } from "./textures";
 export const SNAPSHOT_SCHEMA_VERSION = 2 as const;
 export const SETTINGS_VERSION = 1 as const;
 export const SNAPSHOT_FILE_NAME = "firstlight.json";
@@ -78,6 +80,7 @@ export interface SyncedSettings {
   language: LanguagePreference;
   openTarget: OpenTarget;
   background: Background;
+  texture: TextureSettings;
   dynamicEffectProfiles?: DynamicEffectProfiles;
   foreground: Foreground;
   layout: HomeLayout;
@@ -158,6 +161,12 @@ export const DEFAULT_SETTINGS: SyncedSettings = {
     from: "#070b12",
     to: "#13242a",
     angle: 145
+  },
+  texture: {
+    type: "none",
+    color: "#ffffff",
+    size: 30,
+    opacity: 0.3
   },
   foreground: {
     color: "#e8f0ed",
@@ -287,6 +296,7 @@ export function normalizeSettings(input: unknown): SyncedSettings {
       };
     }
   }
+  const texture = normalizeTexture(settings.texture);
   const foreground = settingsRecord(settings.foreground);
   const layout = settingsRecord(settings.layout);
   const features = settingsRecord(settings.features);
@@ -297,6 +307,7 @@ export function normalizeSettings(input: unknown): SyncedSettings {
     language: normalizeLanguage(settings.language),
     openTarget: settings.openTarget === "current-tab" || settings.openTarget === "new-tab" ? settings.openTarget : DEFAULT_SETTINGS.openTarget,
     background,
+    texture,
     dynamicEffectProfiles: Object.fromEntries(
       DYNAMIC_EFFECT_DEFINITIONS.filter(({ id }) => Object.hasOwn(dynamicEffectProfiles, id)).map(({ id }) => [id, dynamicEffectProfiles[id]])
     ),

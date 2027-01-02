@@ -1,0 +1,227 @@
+/* Texture overlays ported from Bonjourr (textures.ts / interface/background.css).
+   Each texture is painted locally from CSS gradients, masks and bundled SVG/PNG. */
+.texture-overlay {
+  position: fixed;
+  z-index: 1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  background-position: center center;
+  background-repeat: repeat;
+}
+
+.texture-overlay[data-texture="none"] {
+  display: none;
+}
+
+.texture-overlay[data-texture="grain"] {
+  opacity: var(--texture-opacity);
+  background-size: var(--texture-size);
+  background-image: url("./texture-patterns/grain.png");
+  background-repeat: repeat;
+}
+
+.texture-overlay[data-texture="vectorGrain"] {
+  background-color: var(--texture-color);
+  opacity: var(--texture-opacity);
+  mask-mode: luminance;
+  mask-image: url("./texture-patterns/vectorGrain.svg");
+  mask-repeat: repeat;
+  mask-size: var(--texture-size);
+  mask-position: center;
+  -webkit-mask-image: url("./texture-patterns/vectorGrain.svg");
+  -webkit-mask-repeat: repeat;
+  -webkit-mask-size: var(--texture-size);
+}
+
+.texture-overlay[data-texture="verticalDots"] {
+  opacity: var(--texture-opacity);
+  background-size: var(--texture-size) var(--texture-size);
+  background-image: radial-gradient(var(--texture-color) 1.25px, transparent 0);
+}
+
+.texture-overlay[data-texture="diagonalDots"] {
+  opacity: var(--texture-opacity);
+  background-image: radial-gradient(var(--texture-color) 1.25px, transparent 1.25px), radial-gradient(var(--texture-color) 1.25px, transparent 1.25px);
+  background-size: var(--texture-size) var(--texture-size);
+  background-position:
+    0 0,
+    calc(var(--texture-size) / 2) calc(var(--texture-size) / 2);
+}
+
+.texture-overlay[data-texture="topographic"] {
+  background-color: var(--texture-color);
+  opacity: var(--texture-opacity);
+  mask-image: url("./texture-patterns/topographic.svg");
+  mask-repeat: repeat;
+  mask-size: var(--texture-size);
+  mask-position: center;
+  -webkit-mask-image: url("./texture-patterns/topographic.svg");
+  -webkit-mask-repeat: repeat;
+  -webkit-mask-size: var(--texture-size);
+}
+
+.texture-overlay[data-texture="checkerboard"] {
+  opacity: var(--texture-opacity);
+  background-image:
+    repeating-linear-gradient(45deg, var(--texture-color) 25%, transparent 25%, transparent 75%, var(--texture-color) 75%, var(--texture-color)),
+    repeating-linear-gradient(45deg, var(--texture-color) 25%, transparent 25%, transparent 75%, var(--texture-color) 75%, var(--texture-color));
+  background-position:
+    0 0,
+    calc(var(--texture-size) / 2) calc(var(--texture-size) / 2);
+  background-size: var(--texture-size) var(--texture-size);
+}
+
+.texture-overlay[data-texture="isometric"] {
+  opacity: var(--texture-opacity);
+  background-image:
+    linear-gradient(30deg, var(--texture-color) 12%, transparent 12.5%, transparent 87%, var(--texture-color) 87.5%, var(--texture-color)),
+    linear-gradient(150deg, var(--texture-color) 12%, transparent 12.5%, transparent 87%, var(--texture-color) 87.5%, var(--texture-color)),
+    linear-gradient(30deg, var(--texture-color) 12%, transparent 12.5%, transparent 87%, var(--texture-color) 87.5%, var(--texture-color)),
+    linear-gradient(150deg, var(--texture-color) 12%, transparent 12.5%, transparent 87%, var(--texture-color) 87.5%, var(--texture-color)),
+    linear-gradient(
+      60deg,
+      var(--texture-color-transparent) 25%,
+      transparent 25.5%,
+      transparent 75%,
+      var(--texture-color-transparent) 75%,
+      var(--texture-color-transparent)
+    ),
+    linear-gradient(
+      60deg,
+      var(--texture-color-transparent) 25%,
+      transparent 25.5%,
+      transparent 75%,
+      var(--texture-color-transparent) 75%,
+      var(--texture-color-transparent)
+    );
+  background-size: 44px 77px;
+  background-position:
+    0 0,
+    0 0,
+    22px 39px,
+    22px 39px,
+    0 0,
+    22px 39px;
+}
+
+.texture-overlay[data-texture="grid"] {
+  background-image: linear-gradient(var(--texture-color) 2px, transparent 2px), linear-gradient(to right, var(--texture-color) 2px, transparent 2px);
+  background-size: var(--texture-size) var(--texture-size);
+  opacity: var(--texture-opacity);
+}
+
+.texture-overlay[data-texture="verticalLines"] {
+  background-image: repeating-linear-gradient(to right, var(--texture-color), var(--texture-color) 2px, transparent 2px, transparent);
+  background-size: var(--texture-size) var(--texture-size);
+  opacity: var(--texture-opacity);
+}
+
+.texture-overlay[data-texture="horizontalLines"] {
+  background-image: repeating-linear-gradient(0deg, var(--texture-color), var(--texture-color) 2px, transparent 2px, transparent);
+  background-size: var(--texture-size) var(--texture-size);
+  opacity: var(--texture-opacity);
+}
+
+.texture-overlay[data-texture="diagonalStripes"] {
+  background-image: repeating-linear-gradient(
+    45deg,
+    transparent,
+    transparent var(--texture-size),
+    var(--texture-color) var(--texture-size),
+    var(--texture-color) calc(var(--texture-size) * 2)
+  );
+  opacity: var(--texture-opacity);
+}
+
+.texture-overlay[data-texture="verticalStripes"] {
+  background-image: linear-gradient(90deg, transparent 50%, var(--texture-color) 50%);
+  background-size: var(--texture-size) var(--texture-size);
+  opacity: var(--texture-opacity);
+}
+
+.texture-overlay[data-texture="horizontalStripes"] {
+  background-image: linear-gradient(0deg, transparent 50%, var(--texture-color) 50%);
+  background-size: var(--texture-size) var(--texture-size);
+  opacity: var(--texture-opacity);
+}
+
+.texture-overlay[data-texture="diagonalLines"] {
+  background-image: repeating-linear-gradient(45deg, var(--texture-color) 0, var(--texture-color) 2px, transparent 0, transparent 50%);
+  background-size: var(--texture-size) var(--texture-size);
+  opacity: var(--texture-opacity);
+}
+
+.texture-overlay[data-texture="aztec"] {
+  background-color: var(--texture-color);
+  opacity: var(--texture-opacity);
+  mask-image: url("./texture-patterns/aztec.svg");
+  mask-repeat: repeat;
+  mask-size: var(--texture-size);
+  mask-position: center;
+  -webkit-mask-image: url("./texture-patterns/aztec.svg");
+  -webkit-mask-repeat: repeat;
+  -webkit-mask-size: var(--texture-size);
+}
+
+.texture-overlay[data-texture="circuitBoard"] {
+  background-color: var(--texture-color);
+  opacity: var(--texture-opacity);
+  mask-image: url("./texture-patterns/circuitBoard.svg");
+  mask-repeat: repeat;
+  mask-size: var(--texture-size);
+  mask-position: center;
+  -webkit-mask-image: url("./texture-patterns/circuitBoard.svg");
+  -webkit-mask-repeat: repeat;
+  -webkit-mask-size: var(--texture-size);
+}
+
+.texture-overlay[data-texture="ticTacToe"] {
+  background-color: var(--texture-color);
+  opacity: var(--texture-opacity);
+  mask-image: url("./texture-patterns/tic-tac-toe.svg");
+  mask-repeat: repeat;
+  mask-size: var(--texture-size);
+  mask-position: center;
+  -webkit-mask-image: url("./texture-patterns/tic-tac-toe.svg");
+  -webkit-mask-repeat: repeat;
+  -webkit-mask-size: var(--texture-size);
+}
+
+.texture-overlay[data-texture="endlessClouds"] {
+  background-color: var(--texture-color);
+  opacity: var(--texture-opacity);
+  mask-image: url("./texture-patterns/endlessClouds.svg");
+  mask-repeat: repeat;
+  mask-size: var(--texture-size);
+  mask-position: center;
+  -webkit-mask-image: url("./texture-patterns/endlessClouds.svg");
+  -webkit-mask-repeat: repeat;
+  -webkit-mask-size: var(--texture-size);
+}
+
+.texture-overlay[data-texture="waves"] {
+  background-color: var(--texture-color);
+  opacity: var(--texture-opacity);
+  mask-image: url("./texture-patterns/waves.svg");
+  mask-repeat: repeat;
+  mask-size: var(--texture-size);
+  mask-position: center;
+  -webkit-mask-image: url("./texture-patterns/waves.svg");
+  -webkit-mask-repeat: repeat;
+  -webkit-mask-size: var(--texture-size);
+}
+
+.texture-overlay[data-texture="honeycomb"] {
+  background-color: var(--texture-color);
+  opacity: var(--texture-opacity);
+  mask-mode: luminance;
+  mask-image: url("./texture-patterns/honeycomb.svg");
+  mask-repeat: repeat;
+  mask-size: var(--texture-size);
+  mask-position: center;
+  -webkit-mask-image: url("./texture-patterns/honeycomb.svg");
+  -webkit-mask-repeat: repeat;
+  -webkit-mask-size: var(--texture-size);
+}

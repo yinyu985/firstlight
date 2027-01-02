@@ -1610,6 +1610,12 @@ a:focus-visible,
   grid-template-columns: 1fr 1fr;
   width: var(--control-two, 132px);
 }
+.picker-menu.texture-menu {
+  grid-template-columns: 1fr 1fr;
+  width: 172px;
+  max-height: 216px;
+  overflow: auto;
+}
 .token-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--control-one);
